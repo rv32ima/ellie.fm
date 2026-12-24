@@ -414,64 +414,6 @@ void main() {
 `,
 };
 
-export const WANNACRY_FRAG = `#version 300 es
-precision highp float;
-uniform vec2 u_res;
-uniform float u_time;
-uniform vec2 u_mouse;
-uniform float u_glitch;
-out vec4 fragColor;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float pattern(vec2 uv, float t) {
-  vec2 p = uv - 0.5;
-  p.x *= u_res.x / u_res.y;
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float tunnel = sin(10.0 / (r + 0.08) - t * 6.5 + sin(a * 6.0 - t * 2.0) * 1.4);
-  float gridX = smoothstep(0.92, 1.0, abs(sin(p.x * 26.0 + sin(p.y * 8.0 + t * 5.0))));
-  float gridY = smoothstep(0.92, 1.0, abs(sin(p.y * 26.0 - t * 4.0)));
-  return clamp(tunnel * 0.45 + 0.45 + (gridX + gridY) * 0.55, 0.0, 1.0);
-}
-
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_res;
-  float t = u_time;
-  float row = floor(uv.y * 38.0 + floor(t * 11.0));
-  float jitter = step(0.74, hash(vec2(row, floor(t * 16.0))));
-  float shift = jitter * (hash(vec2(row, t)) - 0.5) * (0.14 + 0.12 * u_glitch);
-  uv.x += shift;
-
-  float ca = 0.012 + 0.014 * sin(t * 9.0) * sin(t * 3.7) + abs(shift) * 0.45;
-  float rCh = pattern(uv + vec2(ca, 0.0), t);
-  float gCh = pattern(uv, t);
-  float bCh = pattern(uv - vec2(ca, 0.0), t);
-
-  vec3 crimson = vec3(0.98, 0.08, 0.24);
-  vec3 hotpink = vec3(1.00, 0.22, 0.62);
-  vec3 cyber   = vec3(0.22, 0.92, 1.00);
-
-  vec3 col = vec3(0.06, 0.01, 0.025);
-  col += crimson * rCh * 0.58;
-  col += hotpink * gCh * 0.22;
-  col += cyber   * bCh * 0.24 * (0.4 + 0.6 * jitter);
-
-  vec2 c = uv - 0.5;
-  float edge = smoothstep(0.32, 0.72, length(c));
-  float stripe = step(0.5, fract((uv.x + uv.y) * 14.0 - t * 1.8));
-  col += crimson * edge * stripe * 0.22 * (0.5 + 0.5 * sin(t * 8.0));
-
-  float scan = sin(gl_FragCoord.y * 3.14159) * 0.5 + 0.5;
-  col *= 1.0 - 0.28 * scan;
-  col += (hash(gl_FragCoord.xy + fract(t) * 97.0) - 0.5) * 0.09;
-
-  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-}
-`;
-
 const VERT_SRC = `#version 300 es
 in vec2 a_pos;
 void main() {

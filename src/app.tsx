@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { AnimatedBadge, Badge, BigAnimatedBadge, BigBadge } from './badge';
 import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
-import { ShaderCanvas, SHADER_PRESETS, WANNACRY_FRAG, type ShaderParams } from './ShaderCanvas';
+import { ShaderCanvas, SHADER_PRESETS, type ShaderParams } from './ShaderCanvas';
 import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
 import { ShimejiLayer, type BuddyCommand } from './Shimeji';
@@ -19,16 +19,10 @@ import {
   type VMState,
   type VMStats,
 } from './TerminalWindow';
-import {
-  CupsPrintWindow,
-  KiwiIRCWindow,
-  SublimeLicenseWindow,
-  VirtioFSAlertWindow,
-} from './ChaosWindows';
-import { WannaCryWindow } from './WannaCryWindow';
 import { VirtioDOMRenderer, type VDOMEventPayload, type VDOMSurface } from './VirtioDOM';
-import { Window, type WindowVariant } from './Window';
+import { Window, type WindowFrameStyle, type WindowVariant } from './Window';
 import {
+  playEncryptTick,
   playErrorChord,
   playGlitchDrop,
   playKillswitchChime,
@@ -63,8 +57,9 @@ interface WinState {
   z: number;
   open: boolean;
   minimized: boolean;
+  flush?: boolean;
   variant?: WindowVariant;
-  wcryTag?: boolean;
+  frameStyle?: WindowFrameStyle;
   dynamicBody?: string;
   vdomSurfaceId?: string;
 }
@@ -125,7 +120,6 @@ export function App() {
   const nextZRef = useRef(20);
   const nextBuddyCmdRef = useRef(1);
   const nextDynWinRef = useRef(1);
-  const wcryTimersRef = useRef<number[]>([]);
 
   const prefersReduced =
     typeof window !== 'undefined' &&
@@ -135,6 +129,7 @@ export function App() {
   const [accent, setAccent] = useState('#F5A9B8');
   const [bgColor, setBgColor] = useState('#0d0d0f');
   const [clock, setClock] = useState('');
+  const [clockOverride, setClockOverride] = useState<string | null>(null);
 
   const [shader, setShader] = useState<ShaderParams>({
     preset: 'kitty',
@@ -383,12 +378,12 @@ export function App() {
       title: string,
       body: string,
       variant: WindowVariant = 'default',
-      opts?: { x?: number; y?: number; width?: number; wcryTag?: boolean }
+      opts?: { x?: number; y?: number; width?: number }
     ) => {
       const id = `dyn-${nextDynWinRef.current++}`;
       const z = ++nextZRef.current;
       const offset = (nextDynWinRef.current % 7) * 28;
-      const wWidth = opts?.width ?? (variant === 'ransom' ? 560 : 380);
+      const wWidth = opts?.width ?? 380;
       const maxX = Math.max(24, window.innerWidth - wWidth - 20);
       const maxY = Math.max(24, window.innerHeight - 280);
       const x = Math.max(12, Math.min(maxX, opts?.x ?? 110 + offset));
@@ -406,125 +401,11 @@ export function App() {
           open: true,
           minimized: false,
           variant,
-          wcryTag: opts?.wcryTag,
           dynamicBody: body,
         },
       ]);
     },
     []
-  );
-
-  const clearWcryTimers = useCallback(() => {
-    for (const tid of wcryTimersRef.current) {
-      window.clearTimeout(tid);
-    }
-    wcryTimersRef.current = [];
-  }, []);
-
-  const triggerWannaCry = useCallback(
-    (active: boolean) => {
-      clearWcryTimers();
-      if (active) {
-        playGlitchDrop();
-        setAccent('#ff2a55');
-        setBgColor('#150308');
-        setSiteTitle('WANA DECRYPT0R 2.0 // catmod.ing');
-        setShader((s) => ({
-          ...s,
-          wannacry: true,
-          glitch: 0.95,
-          calm: false,
-          customFrag: s.customFrag ?? WANNACRY_FRAG,
-        }));
-        spawnBuddies(10);
-
-        // Center-stage iconic Wana Decrypt0r 2.0 window!
-        const cx = Math.max(24, Math.floor((window.innerWidth - 560) / 2));
-        const cy = Math.max(24, Math.floor((window.innerHeight - 460) / 2));
-        spawnDynamicWindow('Wana Decrypt0r 2.0 // catmod.ing', '', 'ransom', {
-          x: cx,
-          y: cy,
-          width: 560,
-          wcryTag: true,
-        });
-
-        // Staggered authentic retro app cascade (KiwiIRC, CUPS, Sublime Text, virtiofsd!)
-        const cascade: {
-          delay: number;
-          title: string;
-          variant: WindowVariant;
-          width: number;
-          dx: number;
-          dy: number;
-        }[] = [
-          {
-            delay: 320,
-            title: 'KiwiIRC // irc.t4t.net — #t4t-net',
-            variant: 'kiwiirc',
-            width: 620,
-            dx: -260,
-            dy: -115,
-          },
-          {
-            delay: 760,
-            title: 'CUPS 2.4.11 // Brother HL-L2350DW',
-            variant: 'cups',
-            width: 390,
-            dx: 270,
-            dy: -90,
-          },
-          {
-            delay: 1200,
-            title: 'Sublime Text (UNREGISTERED)',
-            variant: 'sublime',
-            width: 410,
-            dx: -180,
-            dy: 175,
-          },
-          {
-            delay: 1640,
-            title: 'go-riscv // virtiofsd monitor',
-            variant: 'virtiofs',
-            width: 420,
-            dx: 230,
-            dy: 165,
-          },
-        ];
-
-        for (const item of cascade) {
-          const tid = window.setTimeout(() => {
-            playErrorChord();
-            spawnDynamicWindow(item.title, '', item.variant, {
-              x: cx + item.dx,
-              y: cy + item.dy,
-              width: item.width,
-              wcryTag: true,
-            });
-          }, item.delay);
-          wcryTimersRef.current.push(tid);
-        }
-      } else {
-        playKillswitchChime();
-        setAccent('#F5A9B8');
-        setBgColor('#0d0d0f');
-        setSiteTitle('catmod.ing');
-        setShader((s) => ({
-          ...s,
-          wannacry: false,
-          preset: 'kitty',
-          customFrag: null,
-          glitch: 0.14,
-        }));
-        sendBuddyCmd('set', 2);
-        setWindows((prev) => prev.filter((w) => w.variant !== 'ransom' && !w.wcryTag));
-        spawnDynamicWindow(
-          'dig iuqerfsodp9ifjaposdfjhgosurijfaewrwergwea.com',
-          ';; ->>HEADER<<- opcode: QUERY, status: NOERROR\n;; ANSWER SECTION:\niuqerfsodp9ifjaposdfjhgosurijfaewrwergwea.com. 300 IN A 100.64.0.1\n\nsinkhole active — /dom/wannacry cleared and host state restored.',
-          'alert'
-        );
-      }
-    },
-    [clearWcryTimers, sendBuddyCmd, spawnBuddies, spawnDynamicWindow]
   );
 
   // Handle JSON commands emitted by real RV64GC Linux over /dev/ttyS1!
@@ -634,12 +515,10 @@ export function App() {
           case 'title':
             if (typeof msg.title === 'string') setSiteTitle(msg.title);
             break;
-          case 'wannacry':
-            triggerWannaCry(!!msg.active);
-            break;
           case 'calm':
             setAccent('#F5A9B8');
             setBgColor('#0d0d0f');
+            setClockOverride(null);
             setShader((s) => ({
               ...s,
               preset: 'kitty',
@@ -648,7 +527,6 @@ export function App() {
               wannacry: false,
               calm: true,
             }));
-            setWindows((prev) => prev.filter((w) => w.variant !== 'ransom'));
             break;
           case 'complete':
             break;
@@ -657,7 +535,7 @@ export function App() {
         // ignore non-JSON noise on ttyS1
       }
     },
-    [sendBuddyCmd, spawnDynamicWindow, triggerWannaCry]
+    [sendBuddyCmd, spawnDynamicWindow]
   );
 
   const pairNetChannel = useCallback((vmW: Worker | null, tsW: Worker | null) => {
@@ -709,7 +587,24 @@ export function App() {
           const width = typeof msg.width === 'number' ? Math.max(180, Math.min(920, msg.width)) : undefined;
           const x = typeof msg.x === 'number' ? msg.x : undefined;
           const y = typeof msg.y === 'number' ? msg.y : undefined;
-          const variant = (typeof msg.variant === 'string' ? msg.variant : 'default') as WindowVariant;
+          const flush = Boolean(msg.flush);
+          const variant = (typeof msg.variant === 'string' && ['default', 'alert', 'winamp'].includes(msg.variant)
+            ? msg.variant
+            : 'default') as WindowVariant;
+          const frameStyle: WindowFrameStyle | undefined =
+            typeof msg.borderColor === 'string' ||
+            typeof msg.background === 'string' ||
+            typeof msg.headerBg === 'string' ||
+            typeof msg.headerBorder === 'string' ||
+            typeof msg.headerColor === 'string'
+              ? {
+                  borderColor: typeof msg.borderColor === 'string' ? msg.borderColor : undefined,
+                  background: typeof msg.background === 'string' ? msg.background : undefined,
+                  headerBg: typeof msg.headerBg === 'string' ? msg.headerBg : undefined,
+                  headerBorder: typeof msg.headerBorder === 'string' ? msg.headerBorder : undefined,
+                  headerColor: typeof msg.headerColor === 'string' ? msg.headerColor : undefined,
+                }
+              : undefined;
           const persist = Boolean(msg.persist);
           const css = typeof msg.css === 'string' ? msg.css : undefined;
           const tree = (msg.tree ?? msg.node ?? null) as VDOMSurface['tree'];
@@ -722,7 +617,9 @@ export function App() {
             x,
             y,
             width,
+            flush,
             variant,
+            frameStyle,
             persist,
             css,
             tree,
@@ -743,7 +640,9 @@ export function App() {
                         width: width ?? w.width,
                         x: x ?? w.x,
                         y: y ?? w.y,
+                        flush,
                         variant,
+                        frameStyle: frameStyle ?? w.frameStyle,
                         open: true,
                         minimized: false,
                       }
@@ -767,7 +666,9 @@ export function App() {
                   z,
                   open: true,
                   minimized: false,
+                  flush,
                   variant,
+                  frameStyle,
                   vdomSurfaceId: surfId,
                 },
               ];
@@ -798,12 +699,20 @@ export function App() {
         }
 
         if (op === 'audio') {
-          playSynthNote(
-            Number(msg.freq) || 440,
-            Number(msg.duration) || 0.14,
-            (typeof msg.wave === 'string' ? msg.wave : 'sawtooth') as OscillatorType,
-            typeof msg.gain === 'number' ? msg.gain : 0.065
-          );
+          const preset = typeof msg.preset === 'string' ? msg.preset : '';
+          if (preset === 'glitch') playGlitchDrop();
+          else if (preset === 'error') playErrorChord();
+          else if (preset === 'tick') playEncryptTick();
+          else if (preset === 'chime') playKillswitchChime();
+          else if (preset === 'click') playSoftClick();
+          else {
+            playSynthNote(
+              Number(msg.freq) || 440,
+              Number(msg.duration) || 0.14,
+              (typeof msg.wave === 'string' ? msg.wave : 'sawtooth') as OscillatorType,
+              typeof msg.gain === 'number' ? msg.gain : 0.065
+            );
+          }
           return;
         }
 
@@ -846,18 +755,29 @@ export function App() {
             if (typeof msg.bg === 'string') setBgColor(msg.bg);
           } else if (action === 'title' && typeof msg.title === 'string') {
             setSiteTitle(msg.title);
+          } else if (action === 'clock') {
+            setClockOverride(typeof msg.text === 'string' ? msg.text : null);
           } else if (action === 'shader') {
-            if (typeof msg.preset === 'string' && ['kitty', 'acid', 'crt', 'calm'].includes(msg.preset)) {
-              setShader((s) => ({
-                ...s,
-                preset: msg.preset as ShaderParams['preset'],
-                customFrag: null,
-                calm: msg.preset === 'calm',
-              }));
-            }
-            if (typeof msg.key === 'string' && typeof msg.val === 'number') {
-              setShader((s) => ({ ...s, calm: false, [msg.key as string]: msg.val as number }));
-            }
+            setShader((s) => {
+              const next = { ...s };
+              if (typeof msg.preset === 'string' && ['kitty', 'acid', 'crt', 'calm'].includes(msg.preset)) {
+                next.preset = msg.preset as ShaderParams['preset'];
+                next.customFrag = null;
+                next.calm = msg.preset === 'calm';
+              }
+              if ('customFrag' in msg) {
+                next.customFrag = typeof msg.customFrag === 'string' ? msg.customFrag : null;
+                if (next.customFrag) next.calm = false;
+              }
+              if (typeof msg.glitch === 'number') next.glitch = msg.glitch;
+              if (typeof msg.calm === 'boolean') next.calm = msg.calm;
+              if (typeof msg.panic === 'boolean') next.wannacry = msg.panic;
+              if (typeof msg.key === 'string' && typeof msg.val === 'number') {
+                next.calm = false;
+                (next as Record<string, unknown>)[msg.key] = msg.val;
+              }
+              return next;
+            });
           } else if (action === 'shimeji') {
             sendBuddyCmd(
               (typeof msg.cmd === 'string' ? msg.cmd : 'add') as BuddyCommand['action'],
@@ -926,6 +846,7 @@ export function App() {
     serialSubRef.current?.reset();
     vdomTxBufRef.current = {};
     setVDOMSurfaces({});
+    setClockOverride(null);
     setWindows((prev) => prev.filter((w) => w.vdomSurfaceId === undefined));
     setVMShellReady(false);
     setVMBootSeq((n) => n + 1);
@@ -1438,37 +1359,6 @@ export function App() {
       return <WinampWindow calm={shader.calm} />;
     }
 
-    const runKillswitch = () => {
-      // Trigger immediately in the UI (dom_sync automatically mirrors the reset back to /dom!)
-      triggerWannaCry(false);
-    };
-
-    if (w.variant === 'ransom') {
-      return (
-        <WannaCryWindow
-          calm={shader.calm}
-          onKillswitch={runKillswitch}
-          onSpawnNotice={(title, body) => spawnDynamicWindow(title, body, 'alert', { wcryTag: true })}
-        />
-      );
-    }
-
-    if (w.variant === 'kiwiirc') {
-      return <KiwiIRCWindow onKillswitch={runKillswitch} />;
-    }
-
-    if (w.variant === 'cups') {
-      return <CupsPrintWindow />;
-    }
-
-    if (w.variant === 'sublime') {
-      return <SublimeLicenseWindow onClose={() => closeWin(w.id)} />;
-    }
-
-    if (w.variant === 'virtiofs') {
-      return <VirtioFSAlertWindow onKillswitch={runKillswitch} />;
-    }
-
     // Dynamic window / alert dialog
     return (
       <div className="dyn-body">
@@ -1501,8 +1391,9 @@ export function App() {
               width={w.width}
               zIndex={w.z}
               active={activeWinId === w.id}
-              flush={w.id === 'terminal' || w.id === 'winamp'}
+              flush={w.flush || w.id === 'terminal' || w.id === 'winamp'}
               variant={w.variant}
+              frameStyle={w.frameStyle}
               onFocus={focusWin}
               onMove={moveWin}
               onMinimize={w.dynamicBody === undefined && w.vdomSurfaceId === undefined ? minimizeWin : undefined}
@@ -1588,7 +1479,7 @@ export function App() {
             type="button"
             className={`tb-pill ${shader.calm ? 'tb-pill-active' : ''}`}
             onClick={() => {
-              clearWcryTimers();
+              setClockOverride(null);
               setShader((s) => ({ ...s, calm: !s.calm, wannacry: false }));
             }}
             title="Toggle reduced motion / calm background"
@@ -1596,7 +1487,7 @@ export function App() {
             {shader.calm ? 'calm' : 'motion'}
           </button>
           <span className="tb-clock" aria-label="Current time">
-            {shader.wannacry ? 'ERR:0xWCRY' : clock}
+            {clockOverride || clock}
           </span>
         </div>
       </nav>

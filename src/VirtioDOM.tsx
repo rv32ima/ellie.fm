@@ -1,6 +1,6 @@
 import { h, type ComponentChild, type JSX } from 'preact';
 import { AsciiCat } from './AsciiCat';
-import type { WindowVariant } from './Window';
+import type { WindowFrameStyle, WindowVariant } from './Window';
 
 export type VDOMNode =
   | string
@@ -29,7 +29,9 @@ export interface VDOMSurface {
   x?: number;
   y?: number;
   width?: number;
+  flush?: boolean;
   variant?: WindowVariant;
+  frameStyle?: WindowFrameStyle;
   persist: boolean;
   css?: string;
   tree: VDOMNode;

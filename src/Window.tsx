@@ -1,7 +1,15 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
-export type WindowVariant = 'default' | 'alert' | 'ransom' | 'kiwiirc' | 'cups' | 'sublime' | 'virtiofs' | 'winamp';
+export type WindowVariant = 'default' | 'alert' | 'winamp';
+
+export interface WindowFrameStyle {
+  borderColor?: string;
+  background?: string;
+  headerBg?: string;
+  headerBorder?: string;
+  headerColor?: string;
+}
 
 export interface WindowProps {
   id: string;
@@ -13,6 +21,7 @@ export interface WindowProps {
   active?: boolean;
   flush?: boolean;
   variant?: WindowVariant;
+  frameStyle?: WindowFrameStyle;
   onFocus: (id: string) => void;
   onMove: (id: string, x: number, y: number) => void;
   onClose?: (id: string) => void;
@@ -30,6 +39,7 @@ export function Window({
   active,
   flush,
   variant = 'default',
+  frameStyle,
   onFocus,
   onMove,
   onClose,
@@ -68,11 +78,18 @@ export function Window({
         top: `${y}px`,
         width: `${width}px`,
         zIndex,
+        ...(frameStyle?.borderColor ? { borderColor: frameStyle.borderColor } : {}),
+        ...(frameStyle?.background ? { background: frameStyle.background } : {}),
       }}
       onPointerDown={() => onFocus(id)}
     >
       <header
         className="os-titlebar"
+        style={{
+          ...(frameStyle?.headerBg ? { background: frameStyle.headerBg } : {}),
+          ...(frameStyle?.headerBorder ? { borderBottomColor: frameStyle.headerBorder } : {}),
+          ...(frameStyle?.headerColor ? { color: frameStyle.headerColor } : {}),
+        }}
         onPointerDown={(e) => {
           if (window.innerWidth < 768) return;
           if ((e.target as HTMLElement).closest('button')) return;
