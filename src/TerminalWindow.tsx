@@ -30,15 +30,12 @@ interface Props {
   onResize: (rows: number, cols: number) => void;
 }
 
-let ghosttyPromise: Promise<typeof import('ghostty-web')> | null = null;
-function loadGhostty() {
-  if (!ghosttyPromise) {
-    ghosttyPromise = import('ghostty-web').then(async (mod) => {
-      await mod.init();
-      return mod;
-    });
+let ghosttyModPromise: Promise<typeof import('ghostty-web')> | null = null;
+function loadGhosttyMod() {
+  if (!ghosttyModPromise) {
+    ghosttyModPromise = import('ghostty-web');
   }
-  return ghosttyPromise;
+  return ghosttyModPromise;
 }
 
 export function TerminalWindow({
@@ -78,12 +75,18 @@ export function TerminalWindow({
     let hideTimer: number | null = null;
     let dragCleanup: (() => void) | null = null;
 
-    loadGhostty()
-      .then(({ Terminal, FitAddon }) => {
+    loadGhosttyMod()
+      .then(async ({ Ghostty, Terminal, FitAddon }) => {
+        // Fresh WASM instance per terminal/boot: upstream ghostty-web@0.4.0's
+        // Zig allocator reuses freed Page memory without zero-filling it, so
+        // reusing a Ghostty singleton across reset()/dispose() leaks ghost text
+        // and free-list pointers into unwritten scrollback cells!
+        const ghostty = await Ghostty.load();
         if (cancelled || !hostRef.current) return;
         hostRef.current.innerHTML = '';
 
         term = new Terminal({
+          ghostty,
           cols: 80,
           rows: 24,
           fontSize: 13,
@@ -290,8 +293,7 @@ export function TerminalWindow({
             syncScrollbar(false);
           },
           reset: () => {
-            t.reset();
-            syncScrollbar(false);
+            // Handled via bootSeq remount with a fresh zeroed Ghostty WASM instance.
           },
         });
 
@@ -316,7 +318,7 @@ export function TerminalWindow({
       } catch {}
       termRef.current = null;
     };
-  }, [active]);
+  }, [active, bootSeq]);
 
   useEffect(() => {
     if (vmState === 'running') {
