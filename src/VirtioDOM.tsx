@@ -118,6 +118,16 @@ function sanitizeCss(raw: string): string {
     .replace(/javascript\s*:/gi, '');
 }
 
+const focusOnMountRef = (el: HTMLElement | null) => {
+  if (el && document.activeElement !== el) {
+    queueMicrotask(() => {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {}
+    });
+  }
+};
+
 function Sparkline({
   values = [],
   width = 360,
@@ -258,6 +268,7 @@ function wireEventHandler(
   let handlerId = '';
   let preventDefault = eventName === 'submit';
   let stopPropagation = false;
+  let ignoreRepeat = false;
 
   if (typeof spec === 'string') {
     handlerId = spec;
@@ -266,12 +277,14 @@ function wireEventHandler(
     handlerId = String(obj.id ?? '');
     if (typeof obj.preventDefault === 'boolean') preventDefault = obj.preventDefault;
     if (typeof obj.stopPropagation === 'boolean') stopPropagation = obj.stopPropagation;
+    if (typeof obj.ignoreRepeat === 'boolean') ignoreRepeat = obj.ignoreRepeat;
   }
   if (!handlerId) return undefined;
 
   return (e: Event) => {
     if (preventDefault) e.preventDefault();
     if (stopPropagation) e.stopPropagation();
+    if (ignoreRepeat && 'repeat' in e && (e as KeyboardEvent).repeat) return;
 
     const payload: VDOMEventPayload = {
       event: eventName,
@@ -412,6 +425,8 @@ function renderVNode(
     if (cid) {
       cleanProps.ref = getVDOMCanvasRef(cid);
     }
+  } else if (rawProps.autoFocus) {
+    cleanProps.ref = focusOnMountRef;
   }
 
   const rawChildren = node.c ?? node.children;

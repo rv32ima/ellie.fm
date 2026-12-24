@@ -12,6 +12,8 @@
 //   0x10 BLIT_1BIT(dstX_i16, dstY_i16, w_u16, h_u16, fgRGBA[4], bgRGBA[4], bits...)
 //   0x11 BLIT_RGBA(dstX_i16, dstY_i16, w_u16, h_u16, rgba...)
 //   0x12 RESIZE_CANVAS(w_u16, h_u16)
+//   0x13 SET_PALETTE(count_u16, rgb3...)
+//   0x14 BLIT_INDEX8(dstX_i16, dstY_i16, w_u16, h_u16, indices...)
 
 interface CanvasEntry {
   el: HTMLCanvasElement;
@@ -20,11 +22,12 @@ interface CanvasEntry {
   imgU32: Uint32Array | null;
   imgW: number;
   imgH: number;
+  palette: Uint32Array;
 }
 
 const canvases = new Map<string, CanvasEntry>();
 const canvasRefCbs = new Map<string, (el: HTMLCanvasElement | null) => void>();
-const pendingDraws = new Map<string, Uint8Array>();
+const pendingDraws = new Map<string, Uint8Array[]>();
 const decoder = new TextDecoder();
 
 export function getVDOMCanvasRef(id: string): (el: HTMLCanvasElement | null) => void {
@@ -46,13 +49,19 @@ export function registerVDOMCanvas(id: string, el: HTMLCanvasElement | null) {
   if (existing && existing.el === el) return;
   const ctx = el.getContext('2d', { alpha: false });
   if (!ctx) return;
-  const entry: CanvasEntry = { el, ctx, imgData: null, imgU32: null, imgW: 0, imgH: 0 };
+  const palette = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    palette[i] = packRGBA32(i, i, i, 255);
+  }
+  const entry: CanvasEntry = { el, ctx, imgData: null, imgU32: null, imgW: 0, imgH: 0, palette };
   canvases.set(id, entry);
 
   const pending = pendingDraws.get(id);
   if (pending) {
     pendingDraws.delete(id);
-    executeDrawOps(entry, pending, 0);
+    for (const pkt of pending) {
+      executeDrawOps(entry, pkt, 0);
+    }
   }
 }
 
@@ -254,6 +263,46 @@ function executeDrawOps(entry: CanvasEntry, bytes: Uint8Array, startOff: number)
         }
         break;
       }
+      case 0x13: {
+        // SET_PALETTE(count_u16, rgb3...)
+        if (pos + 2 > end) return;
+        const count = Math.min(256, dv.getUint16(pos, true));
+        pos += 2;
+        if (pos + count * 3 > end) return;
+        const pal = entry.palette;
+        for (let i = 0; i < count; i++) {
+          const r = bytes[pos++];
+          const g = bytes[pos++];
+          const b = bytes[pos++];
+          pal[i] = packRGBA32(r, g, b, 255);
+        }
+        break;
+      }
+      case 0x14: {
+        // BLIT_INDEX8(dstX, dstY, w, h, indices...)
+        if (pos + 8 > end) return;
+        const dstX = dv.getInt16(pos, true);
+        const dstY = dv.getInt16(pos + 2, true);
+        const w = dv.getUint16(pos + 4, true);
+        const h = dv.getUint16(pos + 6, true);
+        pos += 8;
+        const totalPx = w * h;
+        if (pos + totalPx > end) return;
+        if (!entry.imgData || !entry.imgU32 || entry.imgW !== w || entry.imgH !== h) {
+          entry.imgData = ctx.createImageData(w, h);
+          entry.imgU32 = new Uint32Array(entry.imgData.data.buffer);
+          entry.imgW = w;
+          entry.imgH = h;
+        }
+        const dst = entry.imgU32;
+        const pal = entry.palette;
+        for (let i = 0; i < totalPx; i++) {
+          dst[i] = pal[bytes[pos + i]];
+        }
+        ctx.putImageData(entry.imgData, dstX, dstY);
+        pos += totalPx;
+        break;
+      }
       default:
         return;
     }
@@ -270,8 +319,11 @@ export function dispatchVDOMCanvasPacket(bytes: Uint8Array) {
 
   const entry = canvases.get(id);
   if (!entry) {
-    // Buffer latest frame in case binary packet raced ahead of Preact commit
-    pendingDraws.set(id, bytes.slice(opsOff));
+    // Queue up to 4 packets (e.g. SET_PALETTE + initial frame) before Preact mounts <canvas>
+    const q = pendingDraws.get(id) || [];
+    if (q.length >= 4) q.shift();
+    q.push(bytes.slice(opsOff));
+    pendingDraws.set(id, q);
     return;
   }
   executeDrawOps(entry, bytes, opsOff);
