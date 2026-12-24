@@ -36,16 +36,16 @@ const PUPPY_LEFT = [
   ' /\\__/\\\n~(^w^ )\n \\   /',
 ];
 
-const KITTY_LINES = ['mrrp! :3', '*purr*', 'nyaa~', 'pet me!!', '^_^', 'trans rights!'];
-const PUPPY_LINES = ['awawawa!', 'arf arf!!', '*tail wag*', 'rv64gc!! :3', '>w<', 'good puppy?'];
+const KITTY_LINES = ['mrrp', 'nya', ':3', 'prrr', 'zZz', 'meow'];
+const PUPPY_LINES = ['arf', 'awawa', ':3', 'wrf', '>w<', 'yip'];
 const PANIC_LINES = [
-  'VIRTIOFS BREACH!!',
-  'MY ESTROGEN!!',
-  'PRINTER PRINTING CATS!!',
-  '68 MIPS PANIC!!',
-  '0xWCRY AWAWAWA!!',
-  'REGISTER KILLSWITCH!!',
-  'WHO MOUNTED /DOM RW?!',
+  'segfault',
+  'oom',
+  'kernel panic',
+  'sigkill',
+  'eio',
+  'nooo',
+  'awawa',
 ];
 
 interface Props {

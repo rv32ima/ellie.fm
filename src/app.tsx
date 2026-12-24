@@ -1246,17 +1246,17 @@ export function App() {
               <h1 className="welcome-name">catmod.ing</h1>
               <div className="welcome-sub">kitty · 23 · seattle, wa</div>
               <p className="welcome-bio">
-                catgirl infrastructure witch building low-latency ml infra by day and weird linux / nix /{' '}
+                ml infrastructure engineer. mostly linux, nix, and{' '}
                 <a href="https://github.com/rv32ima/go-riscv" target="_blank" rel="noreferrer">
-                  risc-v
+                  go-riscv
                 </a>{' '}
-                toys by night. welcome to the kitty den :3
+                wired into this page's dom.
               </p>
             </div>
           </div>
           <p className="welcome-note">
-            this whole desktop is live — boot <code>ttyS0</code> if you want to poke around{' '}
-            <code>/dom</code>, or pet the cat.
+            boot <code>ttyS0</code> to edit <code>/dom</code> or run apps over{' '}
+            <code>/dev/dom0</code>.
           </p>
           <div className="launcher-row">
             <button

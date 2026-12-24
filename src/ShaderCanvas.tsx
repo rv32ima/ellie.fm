@@ -42,144 +42,10 @@ vec3 hueShift(vec3 col, float shift) {
   return col * cosA + cross(k, col) * sin(shift * 6.28318) + k * dot(k, col) * (1.0 - cosA);
 }
 
-// Thin-film iridescent palette tuned to trans-flag pink/cyan/lavender chrome
-vec3 irid(float x) {
-  vec3 a = vec3(0.56, 0.50, 0.64);
-  vec3 b = vec3(0.42, 0.34, 0.36);
-  vec3 c = vec3(1.0, 1.0, 1.0);
-  vec3 d = vec3(0.92, 0.18, 0.36);
-  return clamp(a + b * cos(6.28318 * (c * x + d)), 0.0, 1.0);
-}
-
-float smin(float a, float b, float k) {
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
-}
-
-float smax(float a, float b, float k) {
-  return -smin(-a, -b, k);
-}
-
-float sdTorus(vec3 p, vec2 t) {
-  vec2 q = vec2(length(p.xz) - t.x, p.y);
-  return length(q) - t.y;
-}
-
-float sdEllipsoid(vec3 p, vec3 r) {
-  float k0 = length(p / r);
-  float k1 = length(p / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 0.0001);
-}
-
-float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
-  vec3 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  return length(pa - ba * h) - r;
-}
-
-float sdEar(vec3 p) {
-  // Tapered triangular cat ear pointing up along +Y
-  float h = clamp((p.y + 0.22) / 0.50, 0.0, 1.0);
-  vec3 q = p;
-  q.x /= mix(1.0, 0.16, h);
-  q.z /= mix(0.62, 0.18, h);
-  return sdEllipsoid(q, vec3(0.24, 0.28, 0.22)) * 0.65;
-}
-
-vec2 opU(vec2 a, vec2 b) {
-  return (a.x < b.x) ? a : b;
-}
-
-// 3D raymarched chrome kitty sculpture + halo ring (returns vec2(dist, matId))
-// matId: 0 = chrome cat/ring, 1 = pink inner ear, 2 = glowing cyan eyes, 3 = pink nose/whiskers
-vec2 mapScene(vec3 p, float t, vec2 m) {
-  vec3 q = p - vec3(0.0, 0.14 + 0.07 * sin(t * 1.05), 0.0);
-
-  // Subtle head turn following the mouse cursor + gentle idle bob
-  vec3 c = q;
-  c.xz *= rot(-m.x * 0.65 + sin(t * 0.55) * 0.24);
-  c.yz *= rot(m.y * 0.35 + sin(t * 0.42) * 0.07);
-
-  // Mirror across X for symmetric cat features
-  vec3 cs = vec3(abs(c.x), c.y, c.z);
-
-  // Cute wide cat head + plump cheeks
-  float dHead = sdEllipsoid(c, vec3(0.56, 0.44, 0.45));
-  float dCheek = length(cs - vec3(0.22, -0.10, 0.26)) - 0.22;
-  dHead = smin(dHead, dCheek, 0.16);
-
-  // Pointed cat ears blended smoothly into skull
-  vec3 ep = cs - vec3(0.32, 0.36, 0.0);
-  ep.xy *= rot(-0.30);
-  float dEarOuter = sdEar(ep);
-  dHead = smin(dHead, dEarOuter, 0.08);
-
-  // Subtle inner-ear scoop on front of each ear
-  vec3 iep = ep - vec3(0.0, -0.02, 0.09);
-  float dInnerCut = sdEar(iep * 1.28) / 1.28;
-  float dHeadCarved = smax(dHead, -dInnerCut, 0.025);
-
-  vec2 res = vec2(dHeadCarved, 0.0);
-
-  // Pink inner-ear inset surface
-  float dInnerPad = max(dEarOuter + 0.012, dInnerCut + 0.015);
-  res = opU(res, vec2(dInnerPad, 1.0));
-
-  // Blinking glowing cyan cat eyes
-  float blinkPhase = fract(t * 0.22);
-  float blink = smoothstep(0.92, 0.96, blinkPhase) * (1.0 - smoothstep(0.96, 1.0, blinkPhase));
-  float eyeScaleY = mix(0.115, 0.018, blink);
-  vec3 eyeP = cs - vec3(0.20, 0.03, 0.38);
-  eyeP.xy *= rot(0.12);
-  float dEye = sdEllipsoid(eyeP, vec3(0.095, eyeScaleY, 0.065));
-  res = opU(res, vec2(dEye, 2.0));
-
-  // Cute little pink nose + subtle :3 muzzle curve
-  float dNose = sdEllipsoid(c - vec3(0.0, -0.065, 0.455), vec3(0.055, 0.036, 0.045));
-  float dMouth = sdCapsule(cs, vec3(0.0, -0.105, 0.44), vec3(0.075, -0.135, 0.42), 0.013);
-  res = opU(res, vec2(min(dNose, dMouth), 3.0));
-
-  // Sleek cyber-whiskers sweeping out from cheeks (3 per side)
-  float w1 = sdCapsule(cs, vec3(0.36, -0.04, 0.28), vec3(0.76,  0.02, 0.20), 0.012);
-  float w2 = sdCapsule(cs, vec3(0.37, -0.09, 0.27), vec3(0.79, -0.09, 0.18), 0.012);
-  float w3 = sdCapsule(cs, vec3(0.35, -0.14, 0.26), vec3(0.73, -0.20, 0.18), 0.012);
-  res = opU(res, vec2(min(w1, min(w2, w3)), 3.0));
-
-  // Tilted thin chrome halo ring framing the kitty
-  vec3 rp = q;
-  rp.xy *= rot(0.35 + 0.15 * sin(t * 0.4));
-  rp.yz *= rot(1.22 + 0.12 * cos(t * 0.35));
-  float dRing = sdTorus(rp, vec2(1.06, 0.026));
-  res = opU(res, vec2(dRing, 0.0));
-
-  // 3 tiny orbiting chrome stars along the halo
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    float ang = t * 0.8 + fi * 2.0944;
-    vec3 sp = rp - vec3(cos(ang) * 1.06, 0.0, sin(ang) * 1.06);
-    float dStar = length(sp) - 0.062;
-    res = opU(res, vec2(dStar, 2.0));
-  }
-
-  return res;
-}
-
-vec3 calcNormal(vec3 p, float t, vec2 m) {
-  vec2 e = vec2(0.0025, -0.0025);
-  return normalize(
-    e.xyy * mapScene(p + e.xyy, t, m).x +
-    e.yyx * mapScene(p + e.yyx, t, m).x +
-    e.yxy * mapScene(p + e.yxy, t, m).x +
-    e.xxx * mapScene(p + e.xxx, t, m).x
-  );
-}
-
-// 4x4 ordered Bayer threshold for crisp retro dithering
+// 4x4 ordered Bayer matrix for authentic PS1 RGB555 hardware dithering
 float bayer4(vec2 px) {
   vec2 p = mod(floor(px), 4.0);
-  int x = int(p.x);
-  int y = int(p.y);
-  int idx = y * 4 + x;
+  int idx = int(p.y) * 4 + int(p.x);
   float m[16] = float[16](
     0.0,  8.0,  2.0, 10.0,
     12.0, 4.0, 14.0,  6.0,
@@ -189,152 +55,246 @@ float bayer4(vec2 px) {
   return (m[idx] / 16.0) - 0.5;
 }
 
+// Rotate + apply PS1 GTE fixed-point vertex quantization so shared vertices wobble cleanly
+vec3 xform(vec3 v, float yaw, float pitch, float bob, float snap) {
+  v.yz *= rot(pitch);
+  v.xz *= rot(yaw);
+  v.y += bob;
+  return floor(v * snap + 0.5) / snap;
+}
+
+struct Hit {
+  float t;
+  vec3 n;
+  float edge;
+  int mat; // 0 = tabby slate, 1 = pink inner ear/nose, 2 = cyan eye
+};
+
+void testTri(vec3 ro, vec3 rd, vec3 a, vec3 b, vec3 c, int mat, inout Hit h) {
+  vec3 e1 = b - a;
+  vec3 e2 = c - a;
+  vec3 pvec = cross(rd, e2);
+  float det = dot(e1, pvec);
+  if (abs(det) < 1e-5) return;
+  float invDet = 1.0 / det;
+  vec3 tvec = ro - a;
+  float u = dot(tvec, pvec) * invDet;
+  if (u < 0.0 || u > 1.0) return;
+  vec3 qvec = cross(tvec, e1);
+  float v = dot(rd, qvec) * invDet;
+  if (v < 0.0 || u + v > 1.0) return;
+  float t = dot(e2, qvec) * invDet;
+  if (t > 0.05 && t < h.t) {
+    h.t = t;
+    vec3 n = normalize(cross(e1, e2));
+    if (dot(n, rd) > 0.0) n = -n;
+    h.n = n;
+    h.edge = min(u, min(v, 1.0 - u - v));
+    h.mat = mat;
+  }
+}
+
+void testSym(vec3 ro, vec3 rd, vec3 a, vec3 b, vec3 c, float yaw, float pitch, float bob, float snap, int mat, inout Hit h) {
+  vec3 ra = xform(a, yaw, pitch, bob, snap);
+  vec3 rb = xform(b, yaw, pitch, bob, snap);
+  vec3 rc = xform(c, yaw, pitch, bob, snap);
+  testTri(ro, rd, ra, rb, rc, mat, h);
+
+  vec3 la = xform(vec3(-a.x, a.y, a.z), yaw, pitch, bob, snap);
+  vec3 lb = xform(vec3(-b.x, b.y, b.z), yaw, pitch, bob, snap);
+  vec3 lc = xform(vec3(-c.x, c.y, c.z), yaw, pitch, bob, snap);
+  testTri(ro, rd, la, lc, lb, mat, h);
+}
+
+// 2D distance to a line segment in virtual screen space (for wireframe cage)
+float sdSeg2D(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+vec2 proj(vec3 v, vec3 ro, float fov) {
+  vec3 q = v - ro;
+  return q.xy * (fov / max(-q.z, 0.25));
+}
+
 void main() {
-  vec2 uv = gl_FragCoord.xy / u_res;
-  float t = u_time * (0.4 + u_speed * 1.35);
+  // Quantize to a crisp PS1-era virtual pixel grid (~320px tall)
+  float vScale = max(2.0, floor(u_res.y / 270.0));
+  vec2 vPx = floor(gl_FragCoord.xy / vScale);
+  vec2 vRes = floor(u_res / vScale);
+  vec2 uv = (vPx + 0.5) / vRes;
 
-  // Subtle horizontal glitch slice
+  float t = u_time * (0.35 + u_speed * 1.15);
+
+  // Subtle horizontal glitch slice when u_glitch is raised
   float gAmt = u_glitch + u_wannacry * 0.65;
-  float band = floor(uv.y * 34.0 + floor(t * 8.0));
-  float trig = step(1.0 - gAmt * 0.22, hash(vec2(band, floor(t * 13.0))));
-  uv.x += trig * (hash(vec2(band, t)) - 0.5) * 0.065 * gAmt;
+  float band = floor(uv.y * 30.0 + floor(t * 7.0));
+  float trig = step(1.0 - gAmt * 0.18, hash(vec2(band, floor(t * 11.0))));
+  uv.x += trig * (hash(vec2(band, t)) - 0.5) * 0.05 * gAmt;
 
-  vec2 p = (uv - 0.5) * vec2(u_res.x / u_res.y, 1.0);
-  vec2 m = (u_mouse - 0.5) * vec2(u_res.x / u_res.y, 1.0);
+  float aspect = vRes.x / vRes.y;
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  vec2 m = (u_mouse - 0.5) * vec2(aspect, 1.0);
 
-  // CRT barrel warp
+  // Subtle CRT barrel warp
   float r2 = dot(p, p);
-  p *= 1.0 + r2 * (0.14 * u_warp);
+  p *= 1.0 + r2 * (0.10 * u_warp);
 
-  vec3 pink = vec3(0.961, 0.663, 0.722); // #F5A9B8
-  vec3 cyan = vec3(0.357, 0.808, 0.980); // #5BCEFA
-  vec3 lav  = vec3(0.740, 0.576, 0.976); // #BD93F9
-  vec3 red  = vec3(0.96, 0.14, 0.26);
+  // Curated SGI / PS1 hardware palette
+  vec3 bgDark  = vec3(0.045, 0.048, 0.064);
+  vec3 bgMid   = vec3(0.082, 0.084, 0.112);
+  vec3 slate   = vec3(0.46,  0.48,  0.56);
+  vec3 pink    = vec3(0.961, 0.663, 0.722); // #F5A9B8
+  vec3 cyan    = vec3(0.357, 0.808, 0.980); // #5BCEFA
+  vec3 red     = vec3(0.96,  0.14,  0.26);
 
-  // Camera orbits subtly and leans toward mouse cursor
-  vec3 ro = vec3(m.x * 0.55, 0.36 + m.y * 0.35, 3.05);
-  vec3 ta = vec3(0.0, 0.08, 0.0);
-  vec3 ww = normalize(ta - ro);
-  vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
-  vec3 vv = cross(uu, ww);
-  vec3 rd = normalize(p.x * uu + p.y * vv + 1.55 * ww);
+  // Matte SGI workstation backdrop with quiet blueprint crosshairs
+  vec3 col = mix(bgMid, bgDark, clamp(length(p) * 0.95 + uv.y * 0.25, 0.0, 1.0));
 
-  // Deep midnight sky + iridescent aurora ribbons + crisp starfield
-  vec3 col = mix(vec3(0.032, 0.032, 0.048), vec3(0.065, 0.045, 0.085), smoothstep(-0.35, 0.65, rd.y));
+  vec2 gp = p * 4.5;
+  vec2 gc = fract(gp) - 0.5;
+  vec2 gIdx = floor(gp);
+  float pxW = 1.0 / vRes.y * 4.5;
+  float crossH = step(abs(gc.y), pxW * 0.6) * step(abs(gc.x), 0.09);
+  float crossV = step(abs(gc.x), pxW * 0.6) * step(abs(gc.y), 0.09);
+  float crossMark = max(crossH, crossV);
+  float mDist = length((gIdx + 0.5) / 4.5 - m);
+  float crossHi = exp(-mDist * 3.2);
+  col += mix(vec3(0.11, 0.12, 0.17), pink * 0.35, crossHi) * crossMark * 0.65;
 
-  float aurora = sin(rd.x * 4.5 + t * 0.7 + sin(rd.y * 5.0 - t * 0.5)) *
-                 cos(rd.y * 3.8 - t * 0.6 + sin(rd.x * 2.5 + t * 0.4));
-  aurora = smoothstep(-0.15, 0.95, aurora * 0.5 + 0.5);
-  vec3 skyAccent = mix(pink, cyan, 0.5 + 0.5 * sin(rd.x * 2.2 - t * 0.4));
-  skyAccent = mix(skyAccent, lav, 0.3 * sin(t * 0.3 + rd.y * 3.0) + 0.3);
-  col += skyAccent * aurora * smoothstep(-0.05, 0.55, rd.y) * 0.18;
+  // Faint diagonal drafting hairline through center
+  float diag = smoothstep(pxW * 0.45, 0.0, abs(p.x * 0.55 - p.y));
+  col += vec3(0.05, 0.055, 0.08) * diag * 0.35;
 
-  // Starfield sparkles above horizon
-  if (rd.y > 0.0) {
-    vec2 suv = rd.xz / (rd.y + 0.25) * 14.0;
-    vec2 cell = floor(suv);
-    vec2 f = fract(suv) - 0.5;
-    float h = hash(cell);
-    if (h > 0.945) {
-      float tw = 0.55 + 0.45 * sin(t * (2.5 + h * 4.0) + h * 60.0);
-      float star = exp(-dot(f, f) * 48.0) * tw * smoothstep(0.0, 0.22, rd.y);
-      col += mix(cyan, pink, fract(h * 17.3)) * star * 0.75;
-    }
+  // Slow-tumbling SGI wireframe octahedron framing the origami cat
+  vec3 ro = vec3(0.0, 0.06, 2.75);
+  float fov = 1.48;
+  float cageY = t * 0.26 - m.x * 0.4;
+  float cageP = 0.28 + sin(t * 0.21) * 0.14 + m.y * 0.25;
+  float cr = 1.18;
+  vec3 ov[6];
+  ov[0] = vec3( cr, 0.0, 0.0);
+  ov[1] = vec3(-cr, 0.0, 0.0);
+  ov[2] = vec3(0.0,  cr, 0.0);
+  ov[3] = vec3(0.0, -cr, 0.0);
+  ov[4] = vec3(0.0, 0.0,  cr);
+  ov[5] = vec3(0.0, 0.0, -cr);
+  vec2 op[6];
+  for (int i = 0; i < 6; i++) {
+    vec3 v = ov[i];
+    v.yz *= rot(cageP);
+    v.xz *= rot(cageY);
+    v.y += 0.06;
+    v = floor(v * 26.0 + 0.5) / 26.0;
+    op[i] = proj(v, ro, fov);
   }
-
-  // Reflective synthwave grid floor at y = -0.82
-  float floorY = -0.82;
-  float tFloor = (floorY - ro.y) / rd.y;
-  if (tFloor > 0.0 && tFloor < 40.0) {
-    vec3 fp = ro + rd * tFloor;
-    vec2 gp = fp.xz * 0.85 + vec2(0.0, -t * 1.15);
-    vec2 gv = abs(fract(gp - 0.5) - 0.5) / max(fwidth(gp), vec2(0.001));
-    float majorLine = 1.0 - min(min(gv.x, gv.y), 1.0);
-    vec2 sub = abs(fract(gp * 2.0 - 0.5) - 0.5) / max(fwidth(gp * 2.0), vec2(0.001));
-    float minorLine = (1.0 - min(min(sub.x, sub.y), 1.0)) * 0.28;
-
-    float fade = exp(-tFloor * 0.11);
-    float distCenter = length(fp.xz);
-    float floorPulse = exp(-distCenter * 0.55) * (0.45 + 0.25 * sin(distCenter * 4.5 - t * 2.8));
-
-    vec3 gridCol = mix(cyan, pink, 0.5 + 0.5 * sin(fp.x * 0.55 - t * 0.5));
-    col = mix(col, vec3(0.025, 0.025, 0.04), fade * 0.7);
-    col += gridCol * (majorLine * 0.52 + minorLine * 0.35) * fade;
-    col += mix(pink, lav, 0.5) * floorPulse * fade * 0.26;
+  float wireD = 1e5;
+  int ea[12] = int[12](0,0,0,0, 1,1,1,1, 2,2,3,3);
+  int eb[12] = int[12](2,3,4,5, 2,3,4,5, 4,5,4,5);
+  for (int i = 0; i < 12; i++) {
+    wireD = min(wireD, sdSeg2D(p, op[ea[i]], op[eb[i]]));
   }
+  float wirePx = 1.0 / vRes.y;
+  float wire = 1.0 - smoothstep(wirePx * 0.4, wirePx * 1.35, wireD);
+  col = mix(col, mix(cyan, pink, 0.45) * 0.52, wire * 0.72);
 
-  // Raymarch the 3D floating chrome kitty sculpture + glow accumulator
-  float dist = 0.0;
-  float glow = 0.0;
-  float matId = 0.0;
-  bool hit = false;
-  vec3 pos = ro;
-  for (int i = 0; i < 52; i++) {
-    pos = ro + rd * dist;
-    vec2 h = mapScene(pos, t, m);
-    glow += 0.012 / (0.05 + abs(h.x) * 2.8);
-    if (h.x < 0.002) {
-      hit = true;
-      matId = h.y;
-      break;
-    }
-    dist += h.x * 0.88;
-    if (dist > 10.0) break;
-  }
+  // Camera ray for the faceted low-poly origami tabby cat
+  vec3 rd = normalize(vec3(p, -fov));
+  float bob = 0.06 + 0.04 * sin(t * 1.1);
+  float yaw = -m.x * 0.85 + sin(t * 0.52) * 0.34;
+  float pitch = m.y * 0.42 + sin(t * 0.37) * 0.09;
+  float snap = 34.0; // PS1 GTE vertex grid quantization
 
-  if (hit) {
-    vec3 n = calcNormal(pos, t, m);
-    vec3 ref = reflect(rd, n);
-    float fres = pow(1.0 - max(dot(-rd, n), 0.0), 2.6);
+  // Fast bounding-sphere reject so outer pixels skip all triangles
+  vec3 oc = ro - vec3(0.0, bob + 0.14, 0.0);
+  float bSphere = dot(oc, rd);
+  float cSphere = dot(oc, oc) - 1.12 * 1.12;
+  if (bSphere * bSphere - cSphere > 0.0) {
+    Hit h;
+    h.t = 1e5;
+    h.n = vec3(0.0, 0.0, 1.0);
+    h.edge = 1.0;
+    h.mat = 0;
 
-    vec3 l1 = normalize(vec3(1.5, 1.5, 2.0));
-    vec3 l2 = normalize(vec3(-1.8, -0.4, 1.4));
-    float diff1 = max(dot(n, l1), 0.0);
-    float diff2 = max(dot(n, l2), 0.0);
-    float spec1 = pow(max(dot(ref, l1), 0.0), 30.0);
-    float spec2 = pow(max(dot(ref, l2), 0.0), 20.0);
+    // Origami tabby cat head vertices (right half, mirrored automatically via testSym)
+    vec3 vTop   = vec3(0.00,  0.42,  0.08);
+    vec3 vFore  = vec3(0.00,  0.22,  0.46);
+    vec3 vNose  = vec3(0.00, -0.05,  0.58);
+    vec3 vChin  = vec3(0.00, -0.34,  0.34);
+    vec3 vBTop  = vec3(0.00,  0.34, -0.26);
+    vec3 vBack  = vec3(0.00,  0.05, -0.44);
+    vec3 vBBot  = vec3(0.00, -0.28, -0.24);
 
-    vec3 mat;
-    if (matId > 2.5) {
-      // Glowing pastel pink nose, :3 mouth & cyber-whiskers
-      mat = pink * (0.72 + 0.45 * diff1) + vec3(1.0, 0.88, 0.94) * spec1 * 0.7;
-    } else if (matId > 1.5) {
-      // Emissive bright cyan kitty eyes + orbiting halo stars
-      mat = mix(cyan, vec3(0.85, 0.98, 1.0), 0.35 + 0.45 * diff1) + vec3(1.0) * spec1 * 0.9;
-    } else if (matId > 0.5) {
-      // Soft iridescent pink inner ears
-      mat = mix(vec3(0.22, 0.12, 0.18), pink, 0.55 + 0.35 * diff1) + pink * fres * 0.4;
-    } else {
-      // Liquid silver-grey tabby chrome head + halo ring (w subtle tabby forehead stripes!)
-      float stripe = 0.86 + 0.14 * cos(pos.x * 26.0 + sin(pos.y * 10.0) * 1.4);
-      vec3 env = irid(fres * 1.1 + dot(n, vec3(0.3, 0.7, 0.2)) * 0.45 + t * 0.12);
-      mat = vec3(0.11, 0.115, 0.15) * stripe;
-      mat += pink * diff1 * 0.36 + cyan * diff2 * 0.34;
-      mat += env * (0.24 + 0.65 * fres) * stripe;
-      mat += vec3(1.0, 0.94, 0.97) * spec1 * 0.85 + cyan * spec2 * 0.50;
+    vec3 rBrow  = vec3(0.36,  0.28,  0.26);
+    vec3 rChek  = vec3(0.58, -0.04,  0.18);
+    vec3 rJaw   = vec3(0.32, -0.28,  0.24);
+    vec3 rSide  = vec3(0.44,  0.08, -0.18);
 
-      if (ref.y < -0.05) {
-        vec2 rg = (pos.xz + ref.xz * ((-0.82 - pos.y) / ref.y)) * 0.85 + vec2(0.0, -t * 1.15);
-        vec2 rline = abs(fract(rg - 0.5) - 0.5);
-        float rgGrid = smoothstep(0.08, 0.0, min(rline.x, rline.y));
-        mat += mix(cyan, pink, 0.5) * rgGrid * 0.32;
+    vec3 rEarTip  = vec3(0.50, 0.82,  0.06);
+    vec3 rEarIn   = vec3(0.16, 0.40,  0.16);
+    vec3 rEarOut  = vec3(0.48, 0.22,  0.14);
+    vec3 rEarBack = vec3(0.36, 0.34, -0.10);
+
+    // Front face planes
+    testSym(ro, rd, vTop,  vFore, rBrow, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, vFore, vNose, rBrow, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rBrow, vNose, rChek, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, vNose, vChin, rJaw,  yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, vNose, rJaw,  rChek, yaw, pitch, bob, snap, 0, h);
+
+    // Back skull closure
+    testSym(ro, rd, vTop,  rBrow, rSide, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, vTop,  rSide, vBTop, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rBrow, rChek, rSide, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rChek, rJaw,  rSide, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rJaw,  vChin, vBBot, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rJaw,  vBBot, rSide, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rSide, vBBot, vBack, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rSide, vBack, vBTop, yaw, pitch, bob, snap, 0, h);
+
+    // Sharp origami ears (pink inner facet + grey back facets)
+    testSym(ro, rd, rEarIn,   rEarOut,  rEarTip, yaw, pitch, bob, snap, 1, h);
+    testSym(ro, rd, rEarOut,  rEarBack, rEarTip, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rEarBack, rEarIn,   rEarTip, yaw, pitch, bob, snap, 0, h);
+    testSym(ro, rd, rEarIn,   rBrow,    rEarOut, yaw, pitch, bob, snap, 0, h);
+
+    // Tiny pink triangular nose facet + blinking low-poly cyan eyes
+    testSym(ro, rd, vec3(0.0, -0.01, 0.605), vec3(0.068, -0.005, 0.562), vec3(0.0, -0.092, 0.562), yaw, pitch, bob, snap, 1, h);
+
+    float blinkPhase = fract(t * 0.21);
+    float blink = step(0.94, blinkPhase);
+    float eyeTopY = mix(0.145, 0.065, blink);
+    testSym(ro, rd, vec3(0.14, 0.075, 0.445), vec3(0.34, eyeTopY, 0.345), vec3(0.24, 0.015, 0.425), yaw, pitch, bob, snap, 2, h);
+
+    if (h.t < 1e4) {
+      vec3 hitPos = ro + rd * h.t;
+      vec3 l1 = normalize(vec3(0.9, 1.1, 1.3));
+      vec3 l2 = normalize(vec3(-1.2, -0.3, 0.7));
+      float d1 = max(dot(h.n, l1), 0.0);
+      float d2 = max(dot(h.n, l2), 0.0);
+      float rim = pow(1.0 - max(dot(-rd, h.n), 0.0), 2.0);
+
+      // Subtle tabby forehead stripes quantized onto the flat polygons
+      float tabby = 0.88 + 0.12 * step(0.15, cos((hitPos.x * 18.0) + abs(hitPos.y) * 4.0));
+
+      vec3 faceCol;
+      if (h.mat == 1) {
+        faceCol = pink * (0.42 + 0.62 * d1) + vec3(0.14, 0.07, 0.10) * d2;
+      } else if (h.mat == 2) {
+        faceCol = mix(cyan, vec3(0.88, 0.98, 1.0), 0.35 + 0.45 * d1);
+      } else {
+        faceCol = slate * tabby * (0.28 + 0.72 * d1) + pink * d2 * 0.18 + cyan * rim * 0.22;
       }
+
+      // Crisp 1-pixel SGI wireframe facet edges
+      float edgeLine = 1.0 - smoothstep(0.015, 0.042, h.edge);
+      vec3 edgeCol = (h.mat == 1) ? vec3(1.0, 0.82, 0.88) : mix(cyan, pink, 0.55);
+      faceCol = mix(faceCol, edgeCol, edgeLine * 0.42);
+
+      col = faceCol;
     }
-
-    col = mix(col, mat, 0.96);
   }
-
-  // Volumetric aura halo around the sculpture
-  col += mix(pink, cyan, 0.5 + 0.5 * sin(t * 0.6 + p.x * 2.0)) * min(glow, 2.2) * 0.065;
-
-  // Horizon atmospheric glow band
-  float horizonGlow = exp(-abs(rd.y + 0.02) * 26.0);
-  col += mix(pink, cyan, 0.5 + 0.5 * sin(p.x * 2.0 - t * 0.4)) * horizonGlow * 0.26;
-
-  // Cursor iridescent light bloom + ripple
-  float md = length(p - m);
-  float ripple = exp(-md * 4.5) * (0.38 + 0.22 * sin(md * 28.0 - t * 5.5));
-  col += irid(md * 1.4 - t * 0.2) * ripple * 0.24;
 
   // Optional wannacry crimson override + hue shift
   if (u_wannacry > 0.01) {
@@ -342,14 +302,17 @@ void main() {
   }
   col = hueShift(col, u_hue);
 
-  // Subtle CRT scanlines + ordered Bayer dither + film grain
-  float scan = sin(gl_FragCoord.y * 3.14159 * 0.85) * 0.5 + 0.5;
-  col *= 1.0 - u_scanlines * 0.18 * scan;
-  col += bayer4(gl_FragCoord.xy) * 0.018;
-  col += (hash(gl_FragCoord.xy + fract(t) * 100.0) - 0.5) * (0.018 + gAmt * 0.055);
+  // Authentic PS1 5-bit (RGB555) ordered Bayer dithering!
+  float dither = bayer4(vPx);
+  col = floor(clamp(col, 0.0, 1.0) * 31.0 + dither + 0.5) / 31.0;
 
-  // Soft vignette so desktop windows stay super legible
-  col *= 1.0 - r2 * 0.34;
+  // Subtle CRT Trinitron scanline + aperture grille at native pixel resolution
+  float scan = sin(gl_FragCoord.y * 3.14159) * 0.5 + 0.5;
+  float grille = 0.96 + 0.04 * sin(gl_FragCoord.x * 2.0944);
+  col *= (1.0 - u_scanlines * 0.16 * scan) * grille;
+
+  // Gentle edge vignette so windows stay legible
+  col *= 1.0 - r2 * 0.28;
 
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
