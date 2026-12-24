@@ -4,10 +4,19 @@ importScripts('/vm/wasm_exec.js');
 let booted = false;
 let paused = false;
 let wakeTimer = null;
+let yieldPending = false;
 let lastStatTime = 0;
 let lastInstret = 0;
 let pendingDomSync = null;
 let netPort = null;
+
+// Sub-millisecond 0ms yield channel (avoids browser 4ms nested setTimeout clamp!)
+const tickChannel = new MessageChannel();
+tickChannel.port1.onmessage = () => {
+  if (!yieldPending) return;
+  yieldPending = false;
+  tick();
+};
 
 function attachNetPort(port) {
   if (netPort) {
@@ -43,6 +52,19 @@ function createRVJIT(mem) {
     flush() {
       blocksById.length = 0;
       blockByPhys.clear();
+    },
+    flushUser() {
+      for (const [phys, entry] of blockByPhys) {
+        if ((entry.vpHi & 0x80000000) === 0) {
+          blockByPhys.delete(phys);
+        }
+      }
+      for (let i = 0; i < blocksById.length; i++) {
+        const entry = blocksById[i];
+        if (entry && (entry.vpHi & 0x80000000) === 0) {
+          blocksById[i] = null;
+        }
+      }
     },
     compile(bytes, physPC, vpLo, vpHi) {
       try {
@@ -195,7 +217,18 @@ function scheduleTick(delayMs) {
     clearTimeout(wakeTimer);
     wakeTimer = null;
   }
-  if (!booted || paused) return;
+  if (!booted || paused) {
+    yieldPending = false;
+    return;
+  }
+  if (delayMs <= 0) {
+    if (!yieldPending) {
+      yieldPending = true;
+      tickChannel.port2.postMessage(0);
+    }
+    return;
+  }
+  yieldPending = false;
   wakeTimer = setTimeout(() => {
     wakeTimer = null;
     tick();
@@ -204,6 +237,7 @@ function scheduleTick(delayMs) {
 
 function wakeNow() {
   if (!booted || paused) return;
+  yieldPending = false;
   if (wakeTimer !== null) {
     clearTimeout(wakeTimer);
     wakeTimer = null;
@@ -341,6 +375,7 @@ self.onmessage = (ev) => {
         paused = !!msg.paused;
         self.postMessage({ type: 'status', state: paused ? 'paused' : (booted ? 'running' : 'off') });
         if (paused) {
+          yieldPending = false;
           if (wakeTimer !== null) {
             clearTimeout(wakeTimer);
             wakeTimer = null;
