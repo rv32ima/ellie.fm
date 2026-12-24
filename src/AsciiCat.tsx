@@ -1,97 +1,162 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks';
 
-const BT = '`'
+const PALETTE: Record<string, string> = {
+  K: '#1d1e2a', // crisp dark outline
+  G: '#9ea3b2', // grey tabby base fur
+  T: '#5e6372', // darker charcoal tabby stripes (forehead M, cheeks, back, ringed tail)
+  L: '#dfe2ec', // soft light muzzle, chest & white paw socks
+  P: '#F5A9B8', // pastel pink inner ears, blush & collar
+  E: '#5BCEFA', // bright cyan eyes
+  D: '#222b45', // pupil / blink / happy eye arc
+  Y: '#ffe082', // tiny gold collar bell
+  H: '#ff7597', // floating pixel heart when petted
+};
 
-// tail lines 0-4 change per frame; body lines 5-13 stay fixed
-// lean left = \| chars, each line 1 col further right going down (tip swings left)
-// lean right = /| chars, each line 1 col further left going down (tip swings right)
-// mid frames: top 2 segments lean, bottom 2 straight — creates more articulated wag
+type Pose = 'idle' | 'sway' | 'blink' | 'happy';
 
-const TAIL_FAR_LEFT = String.raw`                   _
-                   \|
-                    \|
-                     \|
-  |\                  \|
- /, ~\                / /
-X     ${BT}-.....-------./ /
- ~-. ~  ~              |
-    \             /    |
-     \  /_     ___\   /
-     | /\ ~~~~~   \ |
-     | | \        || |
-     | |\ \       || )
-    (_/ (_/      ((_/`
+const SPRITES: Record<Pose, string[]> = {
+  idle: [
+    '..KK......KK....',
+    '.KPKK....KKPK...',
+    '.KPPKKKKKKPPK...',
+    '.KGGTGTTGTGGK...',
+    'KTGGGGTTGGGGTK..',
+    'KGGDEGGGGDEGGK..',
+    'KTGEEGGGGEEGTK..',
+    'KGPGGLLKLLGPGK..',
+    '.KGGGGLLGGGGK.KK',
+    '..KKPPPPPPKK..KT',
+    '..KGGPYPPGGK..KG',
+    '.KTGGLGGLGGGKKTK',
+    '.KGGGLLLLGGGGTK.',
+    '.KTGGLLLLGGGTGK.',
+    '..KLLKLLKLLKLLK.',
+    '...KK.KK.KK.KK..',
+  ],
+  sway: [
+    '..KK......KK....',
+    '.KPKK....KKPK...',
+    '.KPPKKKKKKPPK...',
+    '.KGGTGTTGTGGK...',
+    'KTGGGGTTGGGGTK..',
+    'KGGDEGGGGDEGGK..',
+    'KTGEEGGGGEEGTK..',
+    'KGPGGLLKLLGPGK..',
+    '.KGGGGLLGGGGKKK.',
+    '..KKPPPPPPKK.KT.',
+    '..KGGPYPPGGK.KGK',
+    '.KTGGLGGLGGGKKTK',
+    '.KGGGLLLLGGGGTK.',
+    '.KTGGLLLLGGGTGK.',
+    '..KLLKLLKLLKLLK.',
+    '...KK.KK.KK.KK..',
+  ],
+  blink: [
+    '..KK......KK....',
+    '.KPKK....KKPK...',
+    '.KPPKKKKKKPPK...',
+    '.KGGTGTTGTGGK...',
+    'KTGGGGTTGGGGTK..',
+    'KGGGGGGGGGGGGK..',
+    'KTGDDGGGGDDGTK..',
+    'KGPGGLLKLLGPGK..',
+    '.KGGGGLLGGGGK.KK',
+    '..KKPPPPPPKK..KT',
+    '..KGGPYPPGGK..KG',
+    '.KTGGLGGLGGGKKTK',
+    '.KGGGLLLLGGGGTK.',
+    '.KTGGLLLLGGGTGK.',
+    '..KLLKLLKLLKLLK.',
+    '...KK.KK.KK.KK..',
+  ],
+  happy: [
+    '..KK.H.H..KK....',
+    '.KPKKHHH.KKPK...',
+    '.KPPKKHKKKPPK...',
+    '.KGGTGTTGTGGK...',
+    'KTGGGGTTGGGGTK..',
+    'KGGDDGGGGDDGGK..',
+    'KTDGGDGGDGGDTK..',
+    'KPPGGLLKLLGPPK..',
+    '.KGGGGLLGGGGKKK.',
+    '..KKPPPPPPKK.KT.',
+    '..KGGPYPPGGK.KGK',
+    '.KTGGLGGLGGGKKTK',
+    '.KGGGLLLLGGGGTK.',
+    '.KTGGLLLLGGGTGK.',
+    '..KLLKLLKLLKLLK.',
+    '...KK.KK.KK.KK..',
+  ],
+};
 
-const TAIL_MID_LEFT = String.raw`                     _
-                     \|
-                      \|
-                       | |
-  |\                   | |
- /, ~\                / /
-X     ${BT}-.....-------./ /
- ~-. ~  ~              |
-    \             /    |
-     \  /_     ___\   /
-     | /\ ~~~~~   \ |
-     | | \        || |
-     | |\ \       || )
-    (_/ (_/      ((_/`
+const PURRS = ['mrrp~', 'purr :3', 'nya~', '<3'];
 
-const TAIL_CENTER = String.raw`                        _
-                       | \
-                       | |
-                       | |
-  |\                   | |
- /, ~\                / /
-X     ${BT}-.....-------./ /
- ~-. ~  ~              |
-    \             /    |
-     \  /_     ___\   /
-     | /\ ~~~~~   \ |
-     | | \        || |
-     | |\ \       || )
-    (_/ (_/      ((_/`
-
-const TAIL_MID_RIGHT = String.raw`                          _
-                         /|
-                        /|
-                       | |
-  |\                   | |
- /, ~\                / /
-X     ${BT}-.....-------./ /
- ~-. ~  ~              |
-    \             /    |
-     \  /_     ___\   /
-     | /\ ~~~~~   \ |
-     | | \        || |
-     | |\ \       || )
-    (_/ (_/      ((_/`
-
-const TAIL_FAR_RIGHT = String.raw`                            _
-                           /|
-                          /|
-                         /|
-  |\                    /|
- /, ~\                / /
-X     ${BT}-.....-------./ /
- ~-. ~  ~              |
-    \             /    |
-     \  /_     ___\   /
-     | /\ ~~~~~   \ |
-     | | \        || |
-     | |\ \       || )
-    (_/ (_/      ((_/`
-
-const FRAMES = [TAIL_FAR_LEFT, TAIL_MID_LEFT, TAIL_CENTER, TAIL_MID_RIGHT, TAIL_FAR_RIGHT]
-const SEQ = [0, 1, 2, 3, 4, 3, 2, 1]
-
-export function AsciiCat() {
-  const [step, setStep] = useState(0)
+export function AsciiCat({ onPet }: { onPet?: () => void }) {
+  const [pose, setPose] = useState<Pose>('idle');
+  const [purr, setPurr] = useState<string | null>(null);
+  const [petCount, setPetCount] = useState(0);
 
   useEffect(() => {
-    const id = setInterval(() => setStep(s => (s + 1) % SEQ.length), 200)
-    return () => clearInterval(id)
-  }, [])
+    let tick = 0;
+    let blinkTimer: number | null = null;
+    const id = window.setInterval(() => {
+      tick++;
+      setPose((cur) => {
+        if (cur === 'happy') return cur;
+        if (tick % 3 === 0) {
+          blinkTimer = window.setTimeout(() => {
+            setPose((p) => (p === 'blink' ? 'idle' : p));
+          }, 170);
+          return 'blink';
+        }
+        return cur === 'idle' ? 'sway' : 'idle';
+      });
+    }, 1150);
+    return () => {
+      window.clearInterval(id);
+      if (blinkTimer !== null) window.clearTimeout(blinkTimer);
+    };
+  }, []);
 
-  return <pre className="ascii-cat">{FRAMES[SEQ[step]]}</pre>
+  const handlePet = () => {
+    const msg = PURRS[petCount % PURRS.length];
+    setPetCount((n) => n + 1);
+    setPose('happy');
+    setPurr(msg);
+    onPet?.();
+    window.setTimeout(() => {
+      setPose('idle');
+      setPurr(null);
+    }, 950);
+  };
+
+  const rows = SPRITES[pose];
+
+  return (
+    <button
+      type="button"
+      className="pixel-cat-btn"
+      onClick={handlePet}
+      aria-label="Pet the grey tabby kitty"
+      title="pet the kitty"
+    >
+      {purr && <span className="pixel-cat-purr">{purr}</span>}
+      <svg
+        className="pixel-cat-svg"
+        viewBox="0 0 16 16"
+        width="76"
+        height="76"
+        shape-rendering="crispEdges"
+        aria-hidden="true"
+      >
+        {rows.map((row, y) =>
+          [...row].map((ch, x) => {
+            const fill = PALETTE[ch];
+            if (!fill) return null;
+            return <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={fill} />;
+          })
+        )}
+      </svg>
+    </button>
+  );
 }

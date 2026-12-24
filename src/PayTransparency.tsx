@@ -22,17 +22,27 @@ const JOBS: Job[] = [
   { employer: 'Premiere Digital Services', role: 'Consultant', dates: '10/2020 – 12/2021', comp: '$25/hr ($52,000 annualized)', leave: 'resigned' },
 ]
 
-export function PayTransparency() {
-  return (
-    <main className="pay-page">
-      <a href="/" className="pay-back">← back</a>
-
-      <div className="section-title">── [ pay transparency ]</div>
+export function PayTransparency({ embedded = false }: { embedded?: boolean }) {
+  const content = (
+    <>
+      {embedded ? (
+        <div className="pay-embed-head">
+          <div className="section-title" style={{ marginBottom: 0 }}>── [ pay transparency ]</div>
+          <a href="/pay_transparency.html" target="_blank" rel="noreferrer" className="pay-standalone-link">
+            standalone -&gt;
+          </a>
+        </div>
+      ) : (
+        <>
+          <a href="/" className="pay-back">← back</a>
+          <div className="section-title">── [ pay transparency ]</div>
+        </>
+      )}
 
       <p className="pay-intro">
         pay transparency deeply matters to me. i've watched pay discrimination
         happen firsthand — the kind where "business reasons" mysteriously result in trans
-        & POC engineers being downleveled and underpaid relative to their peers.
+        &amp; POC engineers being downleveled and underpaid relative to their peers.
         and it's happened to me!
       </p>
       <p className="pay-intro">
@@ -44,7 +54,9 @@ export function PayTransparency() {
       <p className="pay-intro">
         below is every job i've held since i started my career in 2020, what i was paid,
         and why i left. inspired by{' '}
-        <a href="https://xeiaso.net/salary-transparency/">xe iaso's salary transparency page</a>.
+        <a href="https://xeiaso.net/salary-transparency/" target="_blank" rel="noreferrer">
+          xe iaso's salary transparency page
+        </a>.
       </p>
 
       <div className="pay-table-wrap">
@@ -71,6 +83,11 @@ export function PayTransparency() {
           </tbody>
         </table>
       </div>
-    </main>
+    </>
   )
+
+  if (embedded) {
+    return <div className="pay-embedded">{content}</div>
+  }
+  return <main className="pay-page">{content}</main>
 }

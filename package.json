@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.4",
+    "ghostty-web": "^0.4.0",
     "preact": "^10.26.4",
     "tailwindcss": "^4.1.4"
   },
