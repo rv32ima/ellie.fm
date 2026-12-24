@@ -982,7 +982,6 @@ export function App() {
               onClick={() => {
                 playClick();
                 focusWin('terminal');
-                if (vmState === 'off') bootVM();
               }}
             >
               ttyS0
