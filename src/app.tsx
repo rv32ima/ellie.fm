@@ -961,9 +961,9 @@ export function App() {
             <AsciiCat />
             <div className="welcome-id">
               <h1 className="welcome-name">catmod.ing</h1>
-              <div className="welcome-sub">ellie · 23 · seattle, wa</div>
+              <div className="welcome-sub">kitty · 23 · seattle, wa</div>
               <p className="welcome-bio">
-                trans catgirl building ml infra by day and weird linux / nix /{' '}
+                catgirl infrastructure witch building low-latency ml infra by day and weird linux / nix /{' '}
                 <a href="https://github.com/rv32ima/go-riscv" target="_blank" rel="noreferrer">
                   risc-v
                 </a>{' '}
