@@ -474,11 +474,36 @@ a:hover {
 }
 
 .ghostty-stage {
+  position: relative;
   background: #08080b;
   padding: 6px 8px;
   height: 360px;
   overflow: hidden;
   cursor: text;
+}
+
+.ghostty-scrollbar {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  bottom: 6px;
+  width: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+  cursor: default;
+  z-index: 2;
+}
+
+.ghostty-scrollbar-thumb {
+  width: 100%;
+  background: rgba(245, 169, 184, 0.36);
+  border-radius: 0;
+  will-change: transform;
+}
+
+.ghostty-scrollbar:hover .ghostty-scrollbar-thumb {
+  background: rgba(245, 169, 184, 0.62);
 }
 
 .ghostty-host {

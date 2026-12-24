@@ -56,6 +56,8 @@ export function TerminalWindow({
   onResize,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<GhosttyTerm | null>(null);
   const onSendRef = useRef(onSend);
   onSendRef.current = onSend;
@@ -73,6 +75,8 @@ export function TerminalWindow({
     let term: GhosttyTerm | null = null;
     let fit: GhosttyFit | null = null;
     let unsub: (() => void) | null = null;
+    let hideTimer: number | null = null;
+    let dragCleanup: (() => void) | null = null;
 
     loadGhostty()
       .then(({ Terminal, FitAddon }) => {
@@ -88,6 +92,7 @@ export function TerminalWindow({
           cursorBlink: true,
           cursorStyle: 'block',
           scrollback: 2000,
+          smoothScrollDuration: 0,
           theme: {
             background: '#08080b',
             foreground: '#e4e6f0',
@@ -116,25 +121,181 @@ export function TerminalWindow({
         fit = new FitAddon();
         term.loadAddon(fit);
         term.open(hostRef.current);
+
+        // Work around two upstream ghostty-web@0.4.0 CanvasRenderer bugs:
+        // 1) render() checks `t < viewportY` (unfloored) then indexes
+        //    `scrollbackLen - Math.floor(viewportY) + t`, so any fractional
+        //    viewportY makes row Math.floor(viewportY) call getScrollbackLine(len)
+        //    -> null, skipping/cutting off live line 0 and leaving stale pixels.
+        // 2) renderScrollbar() fills a 14px opaque background rect over the
+        //    rightmost ~2 columns of canvas text (and leaves it blacked out
+        //    after fade-out). We pass scrollbarOpacity=0 and draw our own
+        //    scrollbar in the 15px right gutter that FitAddon already reserves.
+        const renderer = term.renderer;
+        if (renderer) {
+          const origRender = renderer.render.bind(renderer);
+          renderer.render = (buf, forceAll, viewportY, sb) =>
+            origRender(buf, forceAll, Math.floor(viewportY || 0), sb, 0);
+        }
+
         fit.fit();
         fit.observeResize();
         termRef.current = term;
 
-        term.onData((data) => {
+        const t = term;
+
+        const syncScrollbar = (reveal: boolean) => {
+          const track = trackRef.current;
+          const thumb = thumbRef.current;
+          if (!track || !thumb) return;
+          const sbLen = t.getScrollbackLength();
+          if (sbLen <= 0) {
+            track.style.opacity = '0';
+            track.style.pointerEvents = 'none';
+            return;
+          }
+          const vp = Math.max(0, Math.min(sbLen, Math.floor(t.getViewportY())));
+          const total = sbLen + t.rows;
+          const trackH = track.clientHeight || 340;
+          const thumbH = Math.max(22, Math.round((t.rows / total) * trackH));
+          const ratio = vp / sbLen;
+          const top = Math.round((trackH - thumbH) * (1 - ratio));
+          thumb.style.height = `${thumbH}px`;
+          thumb.style.transform = `translateY(${top}px)`;
+          track.style.pointerEvents = 'auto';
+          if (vp > 0 || reveal) {
+            track.style.opacity = vp > 0 ? '0.9' : '0.45';
+            if (hideTimer !== null) {
+              window.clearTimeout(hideTimer);
+              hideTimer = null;
+            }
+            if (vp === 0) {
+              hideTimer = window.setTimeout(() => {
+                if (trackRef.current && Math.floor(t.getViewportY()) === 0) {
+                  trackRef.current.style.opacity = '0';
+                }
+              }, 1100);
+            }
+          }
+        };
+
+        // Accumulate fractional wheel deltas (macOS trackpad) and only ever
+        // step viewportY by exact integers so viewportY stays integer-aligned.
+        let wheelAccum = 0;
+        let lastWheelTs = 0;
+        t.attachCustomWheelEventHandler((ev) => {
+          if (t.wasmTerm?.isAlternateScreen()) return false;
+          const cellH = t.renderer?.getMetrics().height || 15;
+          let deltaLines: number;
+          if (ev.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+            deltaLines = ev.deltaY / cellH;
+          } else if (ev.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+            deltaLines = ev.deltaY;
+          } else if (ev.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+            deltaLines = ev.deltaY * t.rows;
+          } else {
+            deltaLines = ev.deltaY / 33;
+          }
+          if (deltaLines === 0) return true;
+
+          if (
+            ev.timeStamp - lastWheelTs > 220 ||
+            (wheelAccum !== 0 && Math.sign(deltaLines) !== Math.sign(wheelAccum))
+          ) {
+            wheelAccum = 0;
+          }
+          lastWheelTs = ev.timeStamp;
+          wheelAccum += deltaLines;
+
+          const steps = Math.trunc(wheelAccum);
+          if (steps !== 0) {
+            wheelAccum -= steps;
+            t.scrollLines(steps);
+            syncScrollbar(true);
+          }
+          const sbLen = t.getScrollbackLength();
+          const cur = Math.floor(t.getViewportY());
+          if ((cur >= sbLen && wheelAccum < 0) || (cur <= 0 && wheelAccum > 0)) {
+            wheelAccum = 0;
+          }
+          return true;
+        });
+
+        // Gutter scrollbar click & drag support (never overlaps canvas text)
+        const trackEl = trackRef.current;
+        if (trackEl) {
+          let dragging = false;
+          let dragStartY = 0;
+          let dragStartVp = 0;
+          const onTrackDown = (ev: MouseEvent) => {
+            const sbLen = t.getScrollbackLength();
+            if (sbLen <= 0) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const rect = trackEl.getBoundingClientRect();
+            const relY = ev.clientY - rect.top;
+            const total = sbLen + t.rows;
+            const thumbH = Math.max(22, (t.rows / total) * rect.height);
+            const curVp = Math.floor(t.getViewportY());
+            const curTop = (rect.height - thumbH) * (1 - curVp / sbLen);
+            if (relY >= curTop && relY <= curTop + thumbH) {
+              dragging = true;
+              dragStartY = ev.clientY;
+              dragStartVp = curVp;
+            } else {
+              const frac = 1 - Math.max(0, Math.min(1, (relY - thumbH / 2) / Math.max(1, rect.height - thumbH)));
+              t.scrollToLine(Math.round(frac * sbLen));
+              syncScrollbar(true);
+            }
+          };
+          const onDocMove = (ev: MouseEvent) => {
+            if (!dragging) return;
+            const sbLen = t.getScrollbackLength();
+            if (sbLen <= 0) return;
+            const rect = trackEl.getBoundingClientRect();
+            const total = sbLen + t.rows;
+            const thumbH = Math.max(22, (t.rows / total) * rect.height);
+            const dy = ev.clientY - dragStartY;
+            const deltaLines = Math.round((-dy / Math.max(1, rect.height - thumbH)) * sbLen);
+            t.scrollToLine(Math.max(0, Math.min(sbLen, dragStartVp + deltaLines)));
+            syncScrollbar(true);
+          };
+          const onDocUp = () => {
+            dragging = false;
+          };
+          trackEl.addEventListener('mousedown', onTrackDown);
+          window.addEventListener('mousemove', onDocMove);
+          window.addEventListener('mouseup', onDocUp);
+          dragCleanup = () => {
+            trackEl.removeEventListener('mousedown', onTrackDown);
+            window.removeEventListener('mousemove', onDocMove);
+            window.removeEventListener('mouseup', onDocUp);
+          };
+        }
+
+        t.onScroll(() => syncScrollbar(true));
+
+        t.onData((data) => {
           onSendRef.current(data);
         });
-        term.onResize(({ cols, rows }) => {
+        t.onResize(({ cols, rows }) => {
           onResizeRef.current(rows, cols);
+          syncScrollbar(false);
         });
-        onResizeRef.current(term.rows, term.cols);
+        onResizeRef.current(t.rows, t.cols);
 
-        const t = term;
         unsub = subscribeRef.current({
-          write: (chunk) => t.write(chunk),
-          reset: () => t.reset(),
+          write: (chunk) => {
+            t.write(chunk);
+            syncScrollbar(false);
+          },
+          reset: () => {
+            t.reset();
+            syncScrollbar(false);
+          },
         });
 
-        term.focus();
+        t.focus();
       })
       .catch((e) => {
         if (!cancelled) {
@@ -144,6 +305,8 @@ export function TerminalWindow({
 
     return () => {
       cancelled = true;
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      dragCleanup?.();
       unsub?.();
       try {
         fit?.dispose();
@@ -193,11 +356,16 @@ export function TerminalWindow({
           {termErr ? (
             <div className="ghostty-err">ghostty init failed: {termErr}</div>
           ) : (
-            <div
-              ref={hostRef}
-              className="ghostty-host"
-              style={{ caretColor: 'transparent', outline: 'none' }}
-            />
+            <>
+              <div
+                ref={hostRef}
+                className="ghostty-host"
+                style={{ caretColor: 'transparent', outline: 'none' }}
+              />
+              <div ref={trackRef} className="ghostty-scrollbar" aria-hidden="true">
+                <div ref={thumbRef} className="ghostty-scrollbar-thumb" />
+              </div>
+            </>
           )}
         </div>
       )}
