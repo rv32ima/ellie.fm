@@ -240,6 +240,61 @@ a:hover {
   overflow: hidden;
 }
 
+.os-window-resizable .os-window-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.os-window-resizable .vdom-surface {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.os-resize-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 15px;
+  height: 15px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 4;
+  background:
+    linear-gradient(
+      135deg,
+      transparent 0%,
+      transparent 44%,
+      rgba(245, 169, 184, 0.55) 44%,
+      rgba(245, 169, 184, 0.55) 52%,
+      transparent 52%,
+      transparent 66%,
+      rgba(245, 169, 184, 0.75) 66%,
+      rgba(245, 169, 184, 0.75) 74%,
+      transparent 74%
+    );
+}
+
+.os-resize-grip:hover {
+  background:
+    linear-gradient(
+      135deg,
+      transparent 0%,
+      transparent 44%,
+      rgba(245, 169, 184, 0.9) 44%,
+      rgba(245, 169, 184, 0.9) 52%,
+      transparent 52%,
+      transparent 66%,
+      #f5a9b8 66%,
+      #f5a9b8 74%,
+      transparent 74%
+    );
+}
+
 /* Welcome hero & pixel kitty */
 .welcome-body {
   display: flex;

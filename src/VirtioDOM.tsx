@@ -1,5 +1,6 @@
 import { h, type ComponentChild, type JSX } from 'preact';
 import { AsciiCat } from './AsciiCat';
+import { getVDOMCanvasRef } from './vdomCanvas';
 import type { WindowFrameStyle, WindowVariant } from './Window';
 
 export type VDOMNode =
@@ -29,6 +30,10 @@ export interface VDOMSurface {
   x?: number;
   y?: number;
   width?: number;
+  height?: number;
+  resizable?: boolean;
+  minWidth?: number;
+  minHeight?: number;
   flush?: boolean;
   variant?: WindowVariant;
   frameStyle?: WindowFrameStyle;
@@ -49,6 +54,10 @@ export interface VDOMEventPayload {
   metaKey?: boolean;
   x?: number;
   y?: number;
+  w?: number;
+  h?: number;
+  width?: number;
+  height?: number;
   form?: Record<string, string>;
 }
 
@@ -64,7 +73,7 @@ const ALLOWED_TAGS = new Set([
   // Forms & interactive controls
   'button', 'input', 'textarea', 'select', 'option', 'optgroup', 'label',
   'form', 'fieldset', 'legend', 'progress', 'meter', 'details', 'summary',
-  'a', 'img',
+  'a', 'img', 'canvas',
   // SVG
   'svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline',
   'polygon', 'text', 'tspan', 'defs', 'linearGradient', 'radialGradient', 'stop',
@@ -297,6 +306,8 @@ function wireEventHandler(
       const r = target.getBoundingClientRect();
       payload.x = Math.round(me.clientX - r.left);
       payload.y = Math.round(me.clientY - r.top);
+      payload.w = Math.round(r.width);
+      payload.h = Math.round(r.height);
     }
 
     onEvent(surface.clientId, payload);
@@ -393,6 +404,14 @@ function renderVNode(
   if (rawTag === 'a' && typeof cleanProps.href === 'string' && /^https?:\/\//i.test(cleanProps.href)) {
     cleanProps.target ??= '_blank';
     cleanProps.rel ??= 'noopener noreferrer';
+  }
+
+  // Register <canvas data-canvas-id="..."> for binary /dev/dom0 draw-list packets
+  if (rawTag === 'canvas') {
+    const cid = String(rawProps['data-canvas-id'] ?? rawProps.canvasId ?? '');
+    if (cid) {
+      cleanProps.ref = getVDOMCanvasRef(cid);
+    }
   }
 
   const rawChildren = node.c ?? node.children;

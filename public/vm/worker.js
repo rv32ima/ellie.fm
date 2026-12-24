@@ -338,8 +338,12 @@ async function startVM() {
     }
 
     if (self.rvSetVDOMTX) {
-      self.rvSetVDOMTX((clientID, msgType, text) => {
-        self.postMessage({ type: 'vdom_tx', clientID, msgType, text });
+      self.rvSetVDOMTX((clientID, msgType, data) => {
+        if (msgType === 2 && data instanceof Uint8Array) {
+          self.postMessage({ type: 'vdom_bin', clientID, buf: data.buffer }, [data.buffer]);
+        } else {
+          self.postMessage({ type: 'vdom_tx', clientID, msgType, text: data });
+        }
       });
     }
 

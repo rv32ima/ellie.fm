@@ -21,13 +21,17 @@ import {
 } from './TerminalWindow';
 import { VirtioDOMRenderer, type VDOMEventPayload, type VDOMSurface } from './VirtioDOM';
 import { Window, type WindowFrameStyle, type WindowVariant } from './Window';
+import { dispatchVDOMCanvasPacket } from './vdomCanvas';
 import {
+  ctrlVDOMAudio,
   playEncryptTick,
   playErrorChord,
   playGlitchDrop,
   playKillswitchChime,
   playSoftClick,
   playSynthNote,
+  pushVDOMAudioPCM,
+  stopAllVDOMAudio,
 } from './sfx';
 
 type LinkProps = {
@@ -54,6 +58,10 @@ interface WinState {
   x: number;
   y: number;
   width: number;
+  height?: number;
+  resizable?: boolean;
+  minWidth?: number;
+  minHeight?: number;
   z: number;
   open: boolean;
   minimized: boolean;
@@ -336,11 +344,43 @@ export function App() {
     });
   }, []);
 
+  const pendingResizeRef = useRef<Record<string, { clientId: number; surfaceId: string; width: number; height: number }>>({});
+  const resizeRafRef = useRef<number | null>(null);
+
+  const resizeWin = useCallback(
+    (id: string, width: number, height: number) => {
+      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, width, height } : w)));
+      const win = windowsRef.current.find((w) => w.id === id);
+      if (!win?.vdomSurfaceId) return;
+      const surf = vdomSurfacesRef.current[win.vdomSurfaceId];
+      if (!surf) return;
+      pendingResizeRef.current[id] = { clientId: surf.clientId, surfaceId: surf.id, width, height };
+      if (resizeRafRef.current === null) {
+        resizeRafRef.current = requestAnimationFrame(() => {
+          resizeRafRef.current = null;
+          const entries = Object.values(pendingResizeRef.current);
+          pendingResizeRef.current = {};
+          for (const e of entries) {
+            sendVDOMEvent(e.clientId, {
+              event: 'resize',
+              id: e.surfaceId,
+              surfaceId: e.surfaceId,
+              width: e.width,
+              height: e.height,
+            });
+          }
+        });
+      }
+    },
+    [sendVDOMEvent]
+  );
+
   const closeWin = useCallback((id: string) => {
     const win = windowsRef.current.find((w) => w.id === id);
     if (win?.vdomSurfaceId) {
       const surf = vdomSurfacesRef.current[win.vdomSurfaceId];
       if (surf) {
+        ctrlVDOMAudio(surf.clientId, 0);
         sendVDOMEvent(surf.clientId, {
           event: 'close',
           id: surf.id,
@@ -584,7 +624,11 @@ export function App() {
           const surfId = String(msg.id || `vdom-${clientID}`);
           const target = String(msg.target || 'window');
           const title = String(msg.title || surfId);
-          const width = typeof msg.width === 'number' ? Math.max(180, Math.min(920, msg.width)) : undefined;
+          const width = typeof msg.width === 'number' ? Math.max(180, Math.min(1280, msg.width)) : undefined;
+          const height = typeof msg.height === 'number' ? Math.max(140, Math.min(1080, msg.height)) : undefined;
+          const resizable = typeof msg.resizable === 'boolean' ? msg.resizable : undefined;
+          const minWidth = typeof msg.minWidth === 'number' ? Math.max(160, msg.minWidth) : undefined;
+          const minHeight = typeof msg.minHeight === 'number' ? Math.max(120, msg.minHeight) : undefined;
           const x = typeof msg.x === 'number' ? msg.x : undefined;
           const y = typeof msg.y === 'number' ? msg.y : undefined;
           const flush = Boolean(msg.flush);
@@ -617,6 +661,10 @@ export function App() {
             x,
             y,
             width,
+            height,
+            resizable,
+            minWidth,
+            minHeight,
             flush,
             variant,
             frameStyle,
@@ -638,6 +686,10 @@ export function App() {
                         ...w,
                         title,
                         width: width ?? w.width,
+                        height: height ?? w.height,
+                        resizable: resizable ?? w.resizable,
+                        minWidth: minWidth ?? w.minWidth,
+                        minHeight: minHeight ?? w.minHeight,
                         x: x ?? w.x,
                         y: y ?? w.y,
                         flush,
@@ -654,7 +706,7 @@ export function App() {
               const wWidth = width ?? 380;
               const offset = (nextDynWinRef.current++ % 7) * 26;
               const maxX = Math.max(24, window.innerWidth - wWidth - 20);
-              const maxY = Math.max(24, window.innerHeight - 280);
+              const maxY = Math.max(24, window.innerHeight - (height ?? 280) - 48);
               return [
                 ...prev,
                 {
@@ -663,6 +715,10 @@ export function App() {
                   x: Math.max(12, Math.min(maxX, x ?? Math.floor((window.innerWidth - wWidth) / 2) + offset - 60)),
                   y: Math.max(12, Math.min(maxY, y ?? 90 + offset)),
                   width: wWidth,
+                  height,
+                  resizable,
+                  minWidth,
+                  minHeight,
                   z,
                   open: true,
                   minimized: false,
@@ -787,8 +843,9 @@ export function App() {
         }
       };
 
-      // msgType === 1 => CLOSE: flush any non-newline-terminated write, then unmount ephemeral surfaces
+      // msgType === 1 => CLOSE: flush any non-newline-terminated write, silence PCM stream, unmount ephemeral surfaces
       if (msgType === 1) {
+        ctrlVDOMAudio(clientID, 0);
         const leftover = (vdomTxBufRef.current[clientID] || '').trim();
         delete vdomTxBufRef.current[clientID];
         if (leftover) dispatchLine(leftover);
@@ -837,10 +894,27 @@ export function App() {
     [closeWin, focusWin, minimizeWin, moveWin, sendBuddyCmd, sendVDOMEvent]
   );
 
+  const handleVDOMBinary = useCallback((clientID: number, buf: ArrayBuffer) => {
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 8) return;
+    if (bytes[0] !== 0x56 || bytes[1] !== 0x44 || bytes[2] !== 0x42 || bytes[3] !== 0x01) return;
+    const kind = bytes[4];
+    if (kind === 1) {
+      dispatchVDOMCanvasPacket(bytes);
+    } else if (kind === 2 && bytes.length > 16) {
+      const sampleRate = bytes[8] | (bytes[9] << 8);
+      const channels = bytes[10] || 1;
+      pushVDOMAudioPCM(clientID, sampleRate, channels, bytes.subarray(16));
+    } else if (kind === 3 && bytes.length >= 9) {
+      ctrlVDOMAudio(clientID, bytes[8]);
+    }
+  }, []);
+
   const bootVM = useCallback(() => {
     if (workerRef.current) {
       workerRef.current.terminate();
     }
+    stopAllVDOMAudio();
     lastConfiguredTSIPRef.current = '';
     serialBufRef.current = '';
     serialSubRef.current?.reset();
@@ -883,6 +957,9 @@ export function App() {
         case 'vdom_tx':
           handleVDOMMessage(msg.clientID, msg.msgType, msg.text);
           break;
+        case 'vdom_bin':
+          handleVDOMBinary(msg.clientID, msg.buf);
+          break;
         case 'stats':
           setVMStats({
             compiledBlocks: msg.compiledBlocks,
@@ -898,7 +975,7 @@ export function App() {
       }
     };
     w.postMessage({ type: 'boot' });
-  }, [appendSerial, handleDOMBridgeLine, handleVDOMMessage, pairNetChannel]);
+  }, [appendSerial, handleDOMBridgeLine, handleVDOMBinary, handleVDOMMessage, pairNetChannel]);
 
   const disconnectTailscale = useCallback(() => {
     lastConfiguredTSIPRef.current = '';
@@ -1389,6 +1466,10 @@ export function App() {
               x={w.x}
               y={w.y}
               width={w.width}
+              height={w.height}
+              resizable={w.resizable}
+              minWidth={w.minWidth}
+              minHeight={w.minHeight}
               zIndex={w.z}
               active={activeWinId === w.id}
               flush={w.flush || w.id === 'terminal' || w.id === 'winamp'}
@@ -1396,6 +1477,7 @@ export function App() {
               frameStyle={w.frameStyle}
               onFocus={focusWin}
               onMove={moveWin}
+              onResize={w.resizable ? resizeWin : undefined}
               onMinimize={w.dynamicBody === undefined && w.vdomSurfaceId === undefined ? minimizeWin : undefined}
               onClose={closeWin}
             >
