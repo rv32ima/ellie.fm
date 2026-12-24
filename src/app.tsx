@@ -142,15 +142,27 @@ export function App() {
   const [shaderErr, setShaderErr] = useState<string | null>(null);
 
   const [windows, setWindows] = useState<WinState[]>(() => {
-    const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const rightCol = Math.max(460, Math.min(w - 500, 560));
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const pad = Math.max(20, Math.min(44, Math.floor((w - 1100) * 0.12)));
+
+    const welcomeW = 430;
+    const linksW = 440;
+    const winampW = 332;
+    const termW = Math.min(600, Math.max(480, Math.floor(w * 0.42)));
+
+    const rightLinksX = Math.max(welcomeW + pad + 24, w - linksW - pad);
+    const rightWinampX = Math.max(termW + pad + 24, w - winampW - pad);
+    const termY = Math.max(266, Math.min(h - 462, 340));
+    const winampY = Math.max(356, h - 432);
+
     return [
       {
         id: 'welcome',
         title: '~',
-        x: 36,
-        y: 28,
-        width: 470,
+        x: pad,
+        y: 22,
+        width: welcomeW,
         z: 10,
         open: true,
         minimized: false,
@@ -158,9 +170,9 @@ export function App() {
       {
         id: 'links',
         title: 'links',
-        x: rightCol,
-        y: 36,
-        width: 460,
+        x: rightLinksX,
+        y: 22,
+        width: linksW,
         z: 9,
         open: true,
         minimized: false,
@@ -168,9 +180,9 @@ export function App() {
       {
         id: 'winamp',
         title: 'WINAMP',
-        x: Math.max(460, rightCol + 80),
-        y: 356,
-        width: 332,
+        x: rightWinampX,
+        y: winampY,
+        width: winampW,
         z: 10,
         open: true,
         minimized: false,
@@ -179,9 +191,9 @@ export function App() {
       {
         id: 'terminal',
         title: 'ttyS0',
-        x: 64,
-        y: 260,
-        width: 664,
+        x: pad,
+        y: termY,
+        width: termW,
         z: 11,
         open: true,
         minimized: false,
@@ -189,8 +201,8 @@ export function App() {
       {
         id: 'shader',
         title: 'shader.glsl',
-        x: Math.max(420, rightCol + 40),
-        y: 250,
+        x: Math.max(24, Math.floor((w - 420) / 2)),
+        y: Math.max(28, Math.floor((h - 460) / 2)),
         width: 420,
         z: 8,
         open: false,
@@ -199,8 +211,8 @@ export function App() {
       {
         id: 'tailscale',
         title: 'tailscale',
-        x: Math.max(340, rightCol - 40),
-        y: 200,
+        x: Math.max(24, Math.floor((w - 460) / 2)),
+        y: Math.max(28, Math.floor((h - 420) / 2)),
         width: 460,
         z: 12,
         open: false,
