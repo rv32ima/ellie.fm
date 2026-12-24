@@ -1,9 +1,10 @@
-import { MutableRef, useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { AnimatedBadge, Badge, BigAnimatedBadge, BigBadge } from './badge';
 import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
 import { ShaderCanvas, SHADER_PRESETS, WANNACRY_FRAG, type ShaderParams } from './ShaderCanvas';
+import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
 import { ShimejiLayer, type BuddyCommand } from './Shimeji';
 import {
@@ -26,32 +27,18 @@ import {
 } from './ChaosWindows';
 import { WannaCryWindow } from './WannaCryWindow';
 import { Window, type WindowVariant } from './Window';
-import { playErrorChord, playGlitchDrop, playKillswitchChime } from './sfx';
+import { playErrorChord, playGlitchDrop, playKillswitchChime, playSoftClick } from './sfx';
 
 type LinkProps = {
-  clickRef: MutableRef<HTMLAudioElement | null>;
   children: ComponentChildren;
   href?: string;
 };
 
-const Link = ({ clickRef, children, href }: LinkProps) => {
-  const visit = () => {
-    if (!href) return;
-    const elem = document.createElement('a');
-    elem.href = href;
-    elem.click();
-  };
+const Link = ({ children, href }: LinkProps) => {
   return (
     <a
-      onClick={(e) => {
-        e.preventDefault();
-        if (clickRef.current === null) {
-          visit();
-          return;
-        }
-        clickRef.current.addEventListener('ended', visit, { once: true });
-        clickRef.current.play().catch(visit);
-        setTimeout(visit, 300);
+      onClick={() => {
+        playSoftClick();
       }}
       href={href}
     >
@@ -124,7 +111,6 @@ function b64ToUtf8(b64: string): string {
 }
 
 export function App() {
-  const clickSound = useRef<HTMLAudioElement | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const tsWorkerRef = useRef<Worker | null>(null);
   const lastConfiguredTSIPRef = useRef('');
@@ -178,6 +164,17 @@ export function App() {
         z: 9,
         open: true,
         minimized: false,
+      },
+      {
+        id: 'winamp',
+        title: 'WINAMP',
+        x: Math.max(460, rightCol + 80),
+        y: 356,
+        width: 332,
+        z: 10,
+        open: true,
+        minimized: false,
+        variant: 'winamp',
       },
       {
         id: 'terminal',
@@ -284,9 +281,7 @@ export function App() {
   }, [vmState]);
 
   const playClick = () => {
-    if (!clickSound.current) return;
-    clickSound.current.currentTime = 0;
-    clickSound.current.play().catch(() => {});
+    playSoftClick();
   };
 
   const focusWin = useCallback((id: string) => {
@@ -935,15 +930,15 @@ export function App() {
     return (
       <div className="entry">
         <span className="entry-key">{type}:</span>{' '}
-        <Link href={href} clickRef={clickSound}>
+        <Link href={href}>
           {inner}
         </Link>
       </div>
     );
   };
 
-  const ClickLink = ({ children, href }: Partial<LinkProps>) => (
-    <Link clickRef={clickSound} children={children} href={href} />
+  const ClickLink = ({ children, href }: LinkProps) => (
+    <Link children={children} href={href} />
   );
 
   const renderWindowBody = (w: WinState) => {
@@ -1012,8 +1007,7 @@ export function App() {
             <div className="section-title">── [ internet profiles ]</div>
             <div className="section-body">
               <SocialLink type="last.fm" href="https://www.last.fm/user/kittydigital" />
-              <SocialLink type="bluesky" href="https://bsky.app/profile/catmod.ing" />
-              <SocialLink type="github" href="https://github.com/rv32ima/go-riscv" text="rv32ima/go-riscv" />
+              <SocialLink type="github" href="https://github.com/rv32ima" text="rv32ima" />
             </div>
           </div>
 
@@ -1144,6 +1138,10 @@ export function App() {
       return <PayTransparency embedded />;
     }
 
+    if (w.id === 'winamp') {
+      return <WinampWindow calm={shader.calm} />;
+    }
+
     const runKillswitch = () => {
       // Trigger immediately in the UI (dom_sync automatically mirrors the reset back to /dom!)
       triggerWannaCry(false);
@@ -1192,7 +1190,6 @@ export function App() {
 
   return (
     <div className={`os-root ${shader.wannacry ? 'os-wannacry-active' : ''}`}>
-      <audio src="/wrenchHit.wav" ref={clickSound} preload="auto" />
       <ShaderCanvas params={shader} onCompileStatus={setShaderErr} />
 
       <main className="os-desktop" aria-label="catmod.ing desktop">
@@ -1208,7 +1205,7 @@ export function App() {
               width={w.width}
               zIndex={w.z}
               active={activeWinId === w.id}
-              flush={w.id === 'terminal'}
+              flush={w.id === 'terminal' || w.id === 'winamp'}
               variant={w.variant}
               onFocus={focusWin}
               onMove={moveWin}

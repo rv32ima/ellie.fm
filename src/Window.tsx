@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
-export type WindowVariant = 'default' | 'alert' | 'ransom' | 'kiwiirc' | 'cups' | 'sublime' | 'virtiofs';
+export type WindowVariant = 'default' | 'alert' | 'ransom' | 'kiwiirc' | 'cups' | 'sublime' | 'virtiofs' | 'winamp';
 
 export interface WindowProps {
   id: string;

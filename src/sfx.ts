@@ -15,6 +15,24 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
+// Soft, subtle tactile UI click (gentle filtered sine pop — zero harsh clang).
+export function playSoftClick() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(680, now);
+  o.frequency.exponentialRampToValueAtTime(320, now + 0.024);
+  g.gain.setValueAtTime(0.045, now);
+  g.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+  o.connect(g);
+  g.connect(ctx.destination);
+  o.start(now);
+  o.stop(now + 0.032);
+}
+
 // Classic retro OS critical-stop chord (warm slightly detuned saw+tri triad).
 export function playErrorChord() {
   const ctx = getCtx();

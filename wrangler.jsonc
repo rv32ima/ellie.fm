@@ -1,7 +1,9 @@
 {
   "name": "elliefm",
+  "main": "worker/index.ts",
   "compatibility_date": "2025-04-23",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS"
   }
 }

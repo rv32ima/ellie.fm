@@ -124,6 +124,80 @@ a:hover {
   border-bottom-color: #ff3b5c;
 }
 
+/* Authentic Winamp 2.91 14px metallic titlebar with gold flanking bars */
+.os-window-winamp {
+  background: #1f2230;
+  border-top: 1px solid #6a708c;
+  border-left: 1px solid #595f7a;
+  border-right: 1px solid #090a10;
+  border-bottom: 1px solid #08090e;
+  box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.85);
+}
+
+.os-window-winamp.os-window-active {
+  border-top-color: #7c83a3;
+  border-left-color: #6a718f;
+  border-right-color: #090a10;
+  border-bottom-color: #08090e;
+}
+
+.os-window-winamp .os-titlebar {
+  padding: 2px 5px;
+  min-height: 18px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      #1a1d2a 0px,
+      #1a1d2a 1px,
+      #343952 1px,
+      #343952 2px
+    );
+  border-bottom: 1px solid #0b0c12;
+}
+
+.os-window-winamp.os-window-active .os-titlebar {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      #1a1d2a 0px,
+      #1a1d2a 1px,
+      #b59e4c 1px,
+      #b59e4c 2px,
+      #1a1d2a 2px,
+      #1a1d2a 4px
+    );
+  border-bottom: 1px solid #0b0c12;
+}
+
+.os-window-winamp .os-title-text {
+  margin: 0 auto;
+  padding: 0 8px;
+  background: #232738;
+  color: #e6d388;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.os-window-winamp .os-btn {
+  width: 13px;
+  height: 13px;
+  font-size: 0.6rem;
+  background: linear-gradient(180deg, #cfd5e3 0%, #868fa6 100%);
+  color: #161924;
+  border-top: 1px solid #f0f3fa;
+  border-left: 1px solid #dfe4f0;
+  border-right: 1px solid #2b3042;
+  border-bottom: 1px solid #202433;
+}
+
+.os-window-winamp .os-btn:hover {
+  background: linear-gradient(180deg, #eef1f8 0%, #a5aec4 100%);
+  color: #000;
+}
+
 .os-title-text {
   font-size: 0.75rem;
   color: #9a9db0;

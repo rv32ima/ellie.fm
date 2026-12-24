@@ -1,0 +1,669 @@
+/* Authentic Winamp 2.91 Classic Skin (MAIN.BMP + VISCOLOR.TXT + PLEDIT.TXT) */
+.wa2-root {
+  background: #232738;
+  color: #cfd5e6;
+  font-size: 0.7rem;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Main 2.x Deck Chassis (brushed blue-slate metallic gradient) */
+.wa2-main {
+  background: linear-gradient(180deg, #32374d 0%, #24283a 35%, #1b1e2c 100%);
+  border-top: 1px solid #535a78;
+  border-left: 1px solid #484e69;
+  border-right: 1px solid #0b0d14;
+  border-bottom: 1px solid #090a10;
+  padding: 6px 7px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Upper half: Left LCD (clutterbar + status/time + VISCOLOR spectrum) | Right (marquee + kbps/stereo + sliders) */
+.wa2-upper {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.wa2-lcd-shell {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr);
+  gap: 2px;
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #4d536e;
+  border-bottom: 1px solid #59607d;
+  padding: 3px 4px 3px 2px;
+}
+
+/* Iconic Winamp O-A-I-D-V clutterbar */
+.wa2-clutter {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.5rem;
+  line-height: 1;
+  color: #5c637a;
+  border-right: 1px solid #181c26;
+  padding-right: 2px;
+  font-weight: 700;
+}
+
+.wa2-clutter-lit {
+  color: #39ff5a;
+}
+
+.wa2-lcd-inner {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wa2-lcd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.wa2-play-sym {
+  font-size: 0.62rem;
+  color: #00ff44;
+  line-height: 1;
+}
+
+.wa2-play-sym-off {
+  color: #2f573a;
+}
+
+.wa2-digits {
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: #00f040;
+  text-shadow: 0 0 5px rgba(0, 240, 64, 0.45);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.wa2-digits-dim {
+  color: #2b7a40;
+  text-shadow: none;
+}
+
+.wa2-vis {
+  display: block;
+  width: 100%;
+  height: 24px;
+  image-rendering: pixelated;
+}
+
+/* Right cluster: Ticker + Bitrate/Stereo + Volume/Bal/EQ/PL */
+.wa2-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wa2-ticker-box {
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #4e5570;
+  border-bottom: 1px solid #5b6280;
+  height: 18px;
+  padding: 0 5px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.wa2-ticker {
+  display: inline-block;
+  white-space: nowrap;
+  color: #00ff44;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.wa2-ticker:hover {
+  color: #80ff9e;
+}
+
+.wa2-ticker-scroll {
+  animation: wa2-marquee 15s linear infinite;
+}
+
+.wa2-ticker-box:hover .wa2-ticker-scroll {
+  animation-play-state: paused;
+}
+
+@keyframes wa2-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.wa2-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 0.58rem;
+  color: #9ba2bc;
+}
+
+.wa2-kbps-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.wa2-led-num {
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0c0e17;
+  border-right: 1px solid #484e68;
+  border-bottom: 1px solid #505773;
+  color: #00f040;
+  padding: 0 3px;
+  font-size: 0.62rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.wa2-stereo {
+  display: inline-flex;
+  gap: 5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.wa2-st-off { color: #3c4257; }
+.wa2-st-on  { color: #00f040; text-shadow: 0 0 4px rgba(0, 240, 64, 0.35); }
+
+/* Volume (green->yellow->red!), Balance, EQ & PL silver buttons */
+.wa2-sliders-row {
+  display: grid;
+  grid-template-columns: 1fr 44px auto;
+  gap: 5px;
+  align-items: center;
+}
+
+.wa2-vol {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  background: linear-gradient(90deg, #167a1e 0%, #52d620 42%, #e6c619 72%, #d92b2b 100%);
+  border-top: 1px solid #08090e;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #525975;
+  border-bottom: 1px solid #5d6482;
+  outline: none;
+  cursor: inherit;
+}
+
+.wa2-bal {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  background: linear-gradient(90deg, #c93838 0%, #1d8024 50%, #c93838 100%);
+  border-top: 1px solid #08090e;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #525975;
+  border-bottom: 1px solid #5d6482;
+  outline: none;
+  cursor: inherit;
+}
+
+.wa2-vol::-webkit-slider-thumb,
+.wa2-bal::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 11px;
+  background: linear-gradient(180deg, #d7dce8 0%, #98a0b5 60%, #7d859c 100%);
+  border-top: 1px solid #f7f9fd;
+  border-left: 1px solid #e4e8f2;
+  border-right: 1px solid #2e3345;
+  border-bottom: 1px solid #1f2330;
+}
+
+.wa2-eqpl {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.wa2-silver-toggle {
+  background: linear-gradient(180deg, #c7cddb 0%, #8e96ab 100%);
+  border-top: 1px solid #eff2f9;
+  border-left: 1px solid #dce1ee;
+  border-right: 1px solid #2b3042;
+  border-bottom: 1px solid #1d212e;
+  color: #171a26;
+  font-family: inherit;
+  font-size: 0.58rem;
+  font-weight: 700;
+  padding: 2px 4px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: inherit;
+}
+
+.wa2-silver-toggle:active {
+  background: linear-gradient(180deg, #8890a6 0%, #b5bccd 100%);
+  border-top-color: #202433;
+  border-left-color: #2a2e40;
+  border-right-color: #eef1f8;
+  border-bottom-color: #eef1f8;
+}
+
+.wa2-pip {
+  width: 4px;
+  height: 4px;
+  background: #3d4454;
+}
+
+.wa2-pip-on {
+  background: #00ff44;
+  box-shadow: 0 0 4px #00ff44;
+}
+
+/* Iconic POSBAR seek groove with classic gold-tan slider thumb */
+.wa2-posbar {
+  position: relative;
+  height: 10px;
+  background: #0b0e14;
+  border-top: 1px solid #05060a;
+  border-left: 1px solid #080a10;
+  border-right: 1px solid #525975;
+  border-bottom: 1px solid #5f6685;
+}
+
+.wa2-posbar-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  background: linear-gradient(180deg, #ebd096 0%, #c49b4f 55%, #9e7731 100%);
+  border-top: 1px solid #fff0c4;
+  border-left: 1px solid #f5dfa8;
+  border-right: 1px solid #473412;
+  border-bottom: 1px solid #38280d;
+  transform: translateX(-50%);
+}
+
+/* Iconic bright brushed-silver transport controls + Shuffle/Repeat */
+.wa2-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.wa2-cbuttons {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.wa2-cbtn {
+  background: linear-gradient(180deg, #d7dce8 0%, #a5adc2 55%, #848ca3 100%);
+  border-top: 1px solid #f7f9fd;
+  border-left: 1px solid #e6eaf5;
+  border-right: 1px solid #2b3042;
+  border-bottom: 1px solid #1e2230;
+  color: #161924;
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 700;
+  min-width: 23px;
+  height: 19px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: inherit;
+  line-height: 1;
+}
+
+.wa2-cbtn:hover {
+  background: linear-gradient(180deg, #eef1f9 0%, #bbc2d4 55%, #99a1b8 100%);
+  color: #000;
+}
+
+.wa2-cbtn:active {
+  background: linear-gradient(180deg, #7e869c 0%, #aeb5c9 100%);
+  border-top-color: #1e2230;
+  border-left-color: #2b3042;
+  border-right-color: #f0f3fa;
+  border-bottom-color: #f0f3fa;
+}
+
+.wa2-cbtn-eject {
+  margin-left: 5px;
+}
+
+.wa2-shufrep {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wa2-bolt {
+  font-size: 0.72rem;
+  color: #e6c65c;
+  margin-left: 4px;
+  text-decoration: none;
+  line-height: 1;
+}
+
+/* Docked Album Art + Track Info panel (classic Winamp modular sub-window!) */
+.wa2-subwin {
+  background: #1c202e;
+  border-top: 1px solid #565d7a;
+  border-left: 1px solid #484f6b;
+  border-right: 1px solid #0b0d14;
+  border-bottom: 1px solid #090a10;
+}
+
+.wa2-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
+  padding: 0 6px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      #1a1d2a 0px,
+      #1a1d2a 1px,
+      #4b516b 1px,
+      #4b516b 2px,
+      #1a1d2a 2px,
+      #1a1d2a 4px
+    );
+  border-bottom: 1px solid #0c0e16;
+}
+
+.wa2-subbar span {
+  background: #232738;
+  color: #c5cbe0;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0 7px;
+  line-height: 1.1;
+}
+
+/* Now-playing album cover strip */
+.wa2-art-strip {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 7px;
+  align-items: center;
+  background: #171a26;
+}
+
+.wa2-cover-link {
+  display: block;
+  width: 60px;
+  height: 60px;
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #4d5470;
+  border-bottom: 1px solid #575f7d;
+  overflow: hidden;
+  text-decoration: none;
+}
+
+.wa2-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wa2-cover-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.58rem;
+  color: #555c73;
+  text-align: center;
+}
+
+.wa2-track-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wa2-meta-title {
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa2-meta-title:hover {
+  color: #00ff44;
+}
+
+.wa2-meta-artist {
+  color: #00e840;
+  font-size: 0.7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa2-meta-album {
+  color: #8890ab;
+  font-size: 0.65rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa2-meta-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 0.61rem;
+  color: #7d85a0;
+}
+
+.wa2-meta-foot a {
+  color: #e6d388;
+  text-decoration: none;
+}
+
+.wa2-meta-foot a:hover {
+  text-decoration: underline;
+}
+
+/* Classic Winamp Equalizer drawer (EQMAIN.BMP tribute!) */
+.wa2-eq-body {
+  padding: 6px 7px;
+  background: #171a26;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wa2-eq-bars {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #4d5470;
+  border-bottom: 1px solid #575f7d;
+  padding: 5px 6px;
+  height: 52px;
+  align-items: flex-end;
+}
+
+.wa2-eq-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.wa2-eq-bar {
+  width: 6px;
+  background: linear-gradient(180deg, #d92b2b 0%, #e6c619 45%, #00f040 100%);
+  border: 1px solid #09120b;
+}
+
+.wa2-eq-lbl {
+  font-size: 0.48rem;
+  color: #7d85a0;
+  line-height: 1;
+}
+
+/* Authentic PLEDIT.TXT Playlist Editor (#000000 bg, #00FF00 text, #FFFFFF current, #000080 selected!) */
+.wa2-pl-body {
+  padding: 5px 6px 6px;
+  background: #1c202e;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wa2-pl-list {
+  background: #000000;
+  border-top: 1px solid #07080d;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #4d5470;
+  border-bottom: 1px solid #575f7d;
+  padding: 3px 4px;
+  display: flex;
+  flex-direction: column;
+  max-height: 112px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #7d859c #080a10;
+}
+
+.wa2-pl-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: baseline;
+  background: transparent;
+  border: none;
+  padding: 1px 4px;
+  font-family: inherit;
+  font-size: 0.67rem;
+  color: #00ff00;
+  text-align: left;
+  cursor: inherit;
+}
+
+.wa2-pl-row:hover {
+  background: #00005c;
+}
+
+.wa2-pl-row-cur {
+  color: #ffffff;
+}
+
+.wa2-pl-row-sel {
+  background: #000080;
+  color: #ffffff;
+}
+
+.wa2-pl-idx {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.wa2-pl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa2-pl-time {
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wa2-pl-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wa2-pl-btns {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.wa2-pl-btn {
+  background: linear-gradient(180deg, #32374d 0%, #1d2130 100%);
+  border-top: 1px solid #59607d;
+  border-left: 1px solid #4b526e;
+  border-right: 1px solid #0b0d14;
+  border-bottom: 1px solid #090a10;
+  color: #c2c8de;
+  font-family: inherit;
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 5px;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: inherit;
+}
+
+.wa2-pl-btn:hover {
+  color: #e6d388;
+}
+
+.wa2-pl-total {
+  background: #000000;
+  border-top: 1px solid #08090f;
+  border-left: 1px solid #0b0d14;
+  border-right: 1px solid #484e68;
+  border-bottom: 1px solid #505773;
+  color: #00f040;
+  font-size: 0.6rem;
+  padding: 1px 5px;
+  font-variant-numeric: tabular-nums;
+}
