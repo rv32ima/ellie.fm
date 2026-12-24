@@ -255,4 +255,159 @@ export function stopAllVDOMAudio() {
   for (const cid of Array.from(vdomStreams.keys())) {
     ctrlVDOMAudio(cid, 0);
   }
+  for (const cid of Array.from(vdomMediaPlayers.keys())) {
+    stopVDOMMedia(cid);
+  }
+}
+
+// Generic WebAudio MediaElement + AnalyserNode player driven by /dev/dom0.
+// Emits 30Hz { ms, bass, mid, high, peak, paused, ended } telemetry back to Linux
+// and exposes 60fps audio reactivity (u_bass, u_energy) to ShaderCanvas!
+export interface VDOMMediaTelemetry {
+  ms: number;
+  durationMs: number;
+  bass: number;
+  mid: number;
+  high: number;
+  peak: number;
+  paused: boolean;
+  ended: boolean;
+}
+
+interface MediaPlayerState {
+  el: HTMLAudioElement;
+  src: MediaElementAudioSourceNode | null;
+  analyser: AnalyserNode | null;
+  bins: Uint8Array<ArrayBuffer>;
+  timer: number;
+  onTelemetry: (t: VDOMMediaTelemetry) => void;
+}
+
+const vdomMediaPlayers = new Map<number, MediaPlayerState>();
+let activeAnalyser: { analyser: AnalyserNode; bins: Uint8Array<ArrayBuffer>; el: HTMLAudioElement } | null = null;
+
+function sampleBands(analyser: AnalyserNode, bins: Uint8Array<ArrayBuffer>) {
+  analyser.getByteFrequencyData(bins);
+  // fftSize=128 => 64 bins (~0..22kHz, ~344Hz/bin)
+  let bass = 0;
+  for (let i = 0; i < 4; i++) bass += bins[i];
+  bass = Math.round(bass / 4);
+
+  let mid = 0;
+  for (let i = 4; i < 18; i++) mid += bins[i];
+  mid = Math.round(mid / 14);
+
+  let high = 0;
+  for (let i = 18; i < 48; i++) high += bins[i];
+  high = Math.round(high / 30);
+
+  let peak = 0;
+  for (let i = 0; i < 48; i++) {
+    if (bins[i] > peak) peak = bins[i];
+  }
+  return { bass, mid, high, peak };
+}
+
+export function getActiveAudioLevel(): { bass: number; energy: number } {
+  if (!activeAnalyser || activeAnalyser.el.paused || activeAnalyser.el.ended) {
+    return { bass: 0, energy: 0 };
+  }
+  const { bass, mid, high } = sampleBands(activeAnalyser.analyser, activeAnalyser.bins);
+  return {
+    bass: bass / 255,
+    energy: (bass * 0.5 + mid * 0.32 + high * 0.18) / 255,
+  };
+}
+
+export function playVDOMMedia(
+  clientId: number,
+  url: string,
+  onTelemetry: (t: VDOMMediaTelemetry) => void
+) {
+  stopVDOMMedia(clientId);
+  if (!url.startsWith('/') || url.includes('..')) return;
+
+  const el = new Audio(url);
+  el.preload = 'auto';
+  el.crossOrigin = 'anonymous';
+
+  const ctx = getCtx();
+  let src: MediaElementAudioSourceNode | null = null;
+  let analyser: AnalyserNode | null = null;
+  const bins = new Uint8Array(new ArrayBuffer(64));
+
+  if (ctx) {
+    try {
+      src = ctx.createMediaElementSource(el);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.72;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
+      activeAnalyser = { analyser, bins, el };
+    } catch {
+      // Fallback to plain HTMLAudioElement playback if MediaElementSource fails
+    }
+  }
+
+  const emit = (ended = false) => {
+    const b = analyser && !el.paused && !ended ? sampleBands(analyser, bins) : { bass: 0, mid: 0, high: 0, peak: 0 };
+    onTelemetry({
+      ms: Math.round((el.currentTime || 0) * 1000),
+      durationMs: Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : 0,
+      bass: b.bass,
+      mid: b.mid,
+      high: b.high,
+      peak: b.peak,
+      paused: el.paused,
+      ended,
+    });
+  };
+
+  const timer = window.setInterval(() => {
+    if (!el.paused && !el.ended) emit(false);
+  }, 33);
+
+  el.addEventListener('ended', () => {
+    emit(true);
+  });
+
+  vdomMediaPlayers.set(clientId, { el, src, analyser, bins, timer, onTelemetry });
+  el.play().catch(() => {
+    emit(false);
+  });
+}
+
+export function ctrlVDOMMedia(clientId: number, action: string, ms?: number) {
+  const st = vdomMediaPlayers.get(clientId);
+  if (!st) return;
+  if (action === 'mediaPause') {
+    st.el.pause();
+  } else if (action === 'mediaResume') {
+    getCtx();
+    st.el.play().catch(() => {});
+  } else if (action === 'mediaSeek' && typeof ms === 'number' && Number.isFinite(ms)) {
+    st.el.currentTime = Math.max(0, ms / 1000);
+  } else if (action === 'mediaStop') {
+    stopVDOMMedia(clientId);
+  }
+}
+
+export function stopVDOMMedia(clientId: number) {
+  const st = vdomMediaPlayers.get(clientId);
+  if (!st) return;
+  vdomMediaPlayers.delete(clientId);
+  window.clearInterval(st.timer);
+  try {
+    st.el.pause();
+    st.el.src = '';
+    st.el.load();
+  } catch {}
+  try {
+    st.src?.disconnect();
+    st.analyser?.disconnect();
+  } catch {}
+  if (activeAnalyser && activeAnalyser.el === st.el) {
+    activeAnalyser = null;
+  }
 }

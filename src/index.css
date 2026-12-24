@@ -924,10 +924,15 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.term-mobile-keys {
+  display: none;
+}
+
 /* Mobile-friendly responsive layout (< 768px) */
 @media (max-width: 767px) {
   .os-root {
     padding-bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
   }
 
   .os-desktop {
@@ -943,9 +948,15 @@ a:hover {
     left: auto !important;
     top: auto !important;
     width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
     max-width: 100%;
     max-height: none;
     box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.78);
+  }
+
+  .os-resize-grip {
+    display: none !important;
   }
 
   .os-titlebar {
@@ -954,8 +965,8 @@ a:hover {
   }
 
   .os-btn {
-    width: 24px;
-    height: 22px;
+    width: 26px;
+    height: 24px;
     font-size: 0.76rem;
   }
 
@@ -983,7 +994,38 @@ a:hover {
   }
 
   .ghostty-stage {
-    height: 280px;
+    height: 250px;
+  }
+
+  .term-mobile-keys {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    background: #0c0c12;
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .term-mobile-keys::-webkit-scrollbar {
+    display: none;
+  }
+
+  .term-mkey {
+    flex-shrink: 0;
+    background: #171722;
+    border: 1px solid #303044;
+    color: #dfe2f0;
+    padding: 4px 9px;
+    font-family: inherit;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .term-mkey:active {
+    border-color: var(--accent);
+    color: #fff;
   }
 
   .term-statusbar {
@@ -1001,19 +1043,50 @@ a:hover {
     padding: 2px 0;
   }
 
-  .kiwi-root {
-    grid-template-columns: 1fr !important;
+  /* Responsive VDOM apps (wannacry, fmo, badapple, doom, dmesg) on phones */
+  .vdom-surface canvas {
+    max-width: 100%;
     height: auto !important;
   }
 
+  .fm-stage {
+    aspect-ratio: 16 / 9;
+  }
+
+  .wc-grid,
+  .wc-g {
+    grid-template-columns: 1fr !important;
+  }
+
+  .kiwi-root,
+  .ki-r {
+    grid-template-columns: 1fr !important;
+    height: 220px !important;
+  }
+
   .kiwi-sidebar,
-  .kiwi-users {
+  .kiwi-users,
+  .ki-sb {
     display: none !important;
+  }
+
+  .dm-r {
+    height: 230px !important;
+    font-size: 0.62rem !important;
   }
 
   .os-taskbar {
     height: calc(38px + env(safe-area-inset-bottom, 0px));
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .tb-windows {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tb-windows::-webkit-scrollbar {
+    display: none;
   }
 
   .tb-start {
@@ -1206,6 +1279,12 @@ main.pay-page {
 
 .vdom-overlay-item {
   position: fixed;
+  pointer-events: none;
+}
+
+.vdom-overlay-item button,
+.vdom-overlay-item input,
+.vdom-overlay-item a {
   pointer-events: auto;
 }
 

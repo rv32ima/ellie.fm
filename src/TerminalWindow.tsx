@@ -85,11 +85,12 @@ export function TerminalWindow({
         if (cancelled || !hostRef.current) return;
         hostRef.current.innerHTML = '';
 
+        const isMobile = window.innerWidth < 768;
         term = new Terminal({
           ghostty,
           cols: 80,
           rows: 24,
-          fontSize: 13,
+          fontSize: isMobile ? 10.5 : 13,
           fontFamily:
             "ui-monospace, 'SFMono-Regular', 'SF Mono', Menlo, Monaco, Consolas, 'Courier New', monospace",
           cursorBlink: true,
@@ -369,6 +370,32 @@ export function TerminalWindow({
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {active && (
+        <div className="term-mobile-keys" role="toolbar" aria-label="Terminal keys">
+          {[
+            { label: 'Tab', seq: '\t' },
+            { label: '^C', seq: '\x03' },
+            { label: '^D', seq: '\x04' },
+            { label: 'Esc', seq: '\x1b' },
+            { label: '↑', seq: '\x1b[A' },
+            { label: '↓', seq: '\x1b[B' },
+            { label: 'ls /dom', seq: 'ls /dom\r' },
+          ].map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              className="term-mkey"
+              onClick={() => {
+                onSend(k.seq);
+                termRef.current?.focus();
+              }}
+            >
+              {k.label}
+            </button>
+          ))}
         </div>
       )}
 

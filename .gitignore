@@ -24,3 +24,4 @@ dist-ssr
 *.sw?
 
 .dev.vars
+public/vm/assets/fmo.m4a

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { getActiveAudioLevel } from './sfx';
 
 export interface ShaderParams {
   preset: 'kitty' | 'acid' | 'crt' | 'calm';
@@ -397,6 +398,7 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
   const progRef = useRef<WebGLProgram | null>(null);
   const glRef = useRef<WebGL2RenderingContext | null>(null);
   const mouseRef = useRef<[number, number]>([0.5, 0.5]);
+  const calmRenderedRef = useRef(false);
 
   const compileShader = (gl: WebGL2RenderingContext, fragSrc: string) => {
     const compile = (type: number, src: string) => {
@@ -451,19 +453,28 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
     window.addEventListener('pointermove', onMove, { passive: true });
 
     let raf = 0;
+    let frameParity = 0;
     const t0 = performance.now();
     const render = () => {
       raf = requestAnimationFrame(render);
       const p = paramsRef.current;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const w = Math.floor(window.innerWidth * dpr * 0.75);
-      const h = Math.floor(window.innerHeight * dpr * 0.75);
+      const isMobile = window.innerWidth < 768;
+      // On mobile, run background WebGL2 shader at 30fps and half scale so the phone SoC
+      // doesn't burn thermal budget competing with the RV64GC WASM VM worker.
+      if (isMobile && !p.calm && (frameParity++ & 1) === 1) return;
+      const dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      const scale = isMobile ? 0.5 : 0.75;
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr * scale));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr * scale));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
+        calmRenderedRef.current = false;
       }
+      if (p.calm && calmRenderedRef.current) return;
       const prog = progRef.current;
       if (!prog) return;
+      calmRenderedRef.current = p.calm;
 
       gl.viewport(0, 0, w, h);
       gl.useProgram(prog);
@@ -491,7 +502,10 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
       set1f('u_scanlines', p.calm ? 0 : p.scanlines);
       set1f('u_speed', p.calm ? 0 : p.speed);
       set1f('u_hue', p.hue);
+      const aud = p.calm ? { bass: 0, energy: 0 } : getActiveAudioLevel();
       set1f('u_wannacry', p.calm ? 0 : (p.wannacry ? 1.0 : 0.0));
+      set1f('u_bass', aud.bass);
+      set1f('u_energy', aud.energy);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
@@ -516,6 +530,7 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
       const next = compileShader(gl, src);
       if (progRef.current) gl.deleteProgram(progRef.current);
       progRef.current = next;
+      calmRenderedRef.current = false;
       onCompileStatus?.(null);
     } catch (e) {
       onCompileStatus?.(String(e));

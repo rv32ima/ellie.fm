@@ -24,14 +24,17 @@ import { Window, type WindowFrameStyle, type WindowVariant } from './Window';
 import { dispatchVDOMCanvasPacket } from './vdomCanvas';
 import {
   ctrlVDOMAudio,
+  ctrlVDOMMedia,
   playEncryptTick,
   playErrorChord,
   playGlitchDrop,
   playKillswitchChime,
   playSoftClick,
   playSynthNote,
+  playVDOMMedia,
   pushVDOMAudioPCM,
   stopAllVDOMAudio,
+  stopVDOMMedia,
 } from './sfx';
 
 type LinkProps = {
@@ -255,6 +258,40 @@ export function App() {
   const [vmBootSeq, setVMBootSeq] = useState(0);
   const [vdomSurfaces, setVDOMSurfaces] = useState<Record<string, VDOMSurface>>({});
   const vdomSurfacesRef = useRef<Record<string, VDOMSurface>>({});
+  const osRootRef = useRef<HTMLDivElement | null>(null);
+  const xformedWinsRef = useRef<Map<number, Set<string>>>(new Map());
+
+  const clearClientXforms = useCallback((clientID?: number) => {
+    const clearIds = (ids: Set<string>) => {
+      for (const domId of ids) {
+        const el = document.getElementById(domId);
+        if (el) {
+          el.style.transform = '';
+          el.style.filter = '';
+          el.style.opacity = '';
+          el.style.display = '';
+          el.style.boxShadow = '';
+          el.style.pointerEvents = '';
+          el.style.willChange = '';
+        }
+      }
+    };
+    if (clientID !== undefined) {
+      const ids = xformedWinsRef.current.get(clientID);
+      if (ids) {
+        clearIds(ids);
+        xformedWinsRef.current.delete(clientID);
+      }
+    } else {
+      for (const ids of xformedWinsRef.current.values()) clearIds(ids);
+      xformedWinsRef.current.clear();
+    }
+    if (osRootRef.current) {
+      osRootRef.current.style.transform = '';
+      osRootRef.current.style.filter = '';
+      osRootRef.current.style.willChange = '';
+    }
+  }, []);
   vdomSurfacesRef.current = vdomSurfaces;
   const vdomTxBufRef = useRef<Record<number, string>>({});
   const windowsRef = useRef<WinState[]>(windows);
@@ -764,6 +801,22 @@ export function App() {
         }
 
         if (op === 'audio') {
+          const action = typeof msg.action === 'string' ? msg.action : '';
+          if (action === 'mediaPlay' && typeof msg.url === 'string') {
+            playVDOMMedia(clientID, msg.url, (tel) => {
+              sendVDOMEvent(clientID, {
+                event: 'media',
+                id: 'media',
+                surfaceId: 'media',
+                ...tel,
+              });
+            });
+            return;
+          }
+          if (action === 'mediaPause' || action === 'mediaResume' || action === 'mediaSeek' || action === 'mediaStop') {
+            ctrlVDOMMedia(clientID, action, typeof msg.ms === 'number' ? msg.ms : undefined);
+            return;
+          }
           const preset = typeof msg.preset === 'string' ? msg.preset : '';
           if (preset === 'glitch') playGlitchDrop();
           else if (preset === 'error') playErrorChord();
@@ -808,7 +861,12 @@ export function App() {
 
         if (op === 'desktop') {
           const action = String(msg.action || '');
-          const winId = String(msg.window || msg.id || '');
+          const rawWinId = String(msg.window || msg.id || '');
+          const scopedWinId = rawWinId ? `vdom-${clientID}:${rawWinId}` : '';
+          const winId =
+            scopedWinId && windowsRef.current.some((w) => w.id === scopedWinId)
+              ? scopedWinId
+              : rawWinId;
           if (action === 'focus' && winId) focusWin(winId);
           else if (action === 'close' && winId) closeWin(winId);
           else if (action === 'minimize' && winId) minimizeWin(winId);
@@ -848,13 +906,87 @@ export function App() {
               (typeof msg.cmd === 'string' ? msg.cmd : 'add') as BuddyCommand['action'],
               Number(msg.count) || 1
             );
+          } else if (action === 'xform' && Array.isArray(msg.items)) {
+            let touched = xformedWinsRef.current.get(clientID);
+            if (!touched) {
+              touched = new Set();
+              xformedWinsRef.current.set(clientID, touched);
+            }
+            const isMobile = window.innerWidth < 768;
+            for (const raw of msg.items as Array<Record<string, unknown>>) {
+              const id = String(raw.id || '');
+              if (!id) continue;
+              const scopedDomId = `win-vdom-${clientID}:${id}`;
+              const directDomId = `win-${id}`;
+              const el = document.getElementById(scopedDomId) || document.getElementById(directDomId);
+              if (!el) continue;
+              touched.add(el.id);
+              const dx = isMobile ? 0 : (typeof raw.dx === 'number' ? raw.dx : 0);
+              const dy = isMobile ? 0 : (typeof raw.dy === 'number' ? raw.dy : 0);
+              const rot = isMobile ? 0 : (typeof raw.rot === 'number' ? raw.rot : 0);
+              const rawScale = typeof raw.scale === 'number' ? raw.scale : 1;
+              const scale = isMobile ? Math.max(0.97, Math.min(1.03, rawScale)) : rawScale;
+              const skew = isMobile ? 0 : (typeof raw.skew === 'number' ? raw.skew : 0);
+              let tf = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`;
+              if (rot !== 0) tf += ` rotate(${rot.toFixed(2)}deg)`;
+              if (scale !== 1) tf += ` scale(${scale.toFixed(3)})`;
+              if (skew !== 0) tf += ` skewX(${skew.toFixed(2)}deg)`;
+              el.style.transform = tf;
+              el.style.willChange = 'transform, filter';
+              const filters: string[] = [];
+              if (typeof raw.invert === 'number' && raw.invert > 0) filters.push(`invert(${raw.invert})`);
+              if (typeof raw.hue === 'number' && raw.hue !== 0) filters.push(`hue-rotate(${raw.hue.toFixed(0)}deg)`);
+              if (typeof raw.sat === 'number' && raw.sat !== 1) filters.push(`saturate(${raw.sat.toFixed(2)})`);
+              el.style.filter = filters.length > 0 ? filters.join(' ') : '';
+              if (typeof raw.glow === 'string') {
+                el.style.boxShadow = raw.glow ? `0 0 0 2px ${raw.glow}, 0 0 24px ${raw.glow}` : '';
+              }
+              if (typeof raw.opacity === 'number') {
+                el.style.opacity = String(raw.opacity);
+                el.style.pointerEvents = raw.opacity <= 0.01 ? 'none' : '';
+                if (isMobile) el.style.display = raw.opacity <= 0.01 ? 'none' : '';
+              } else if (el.style.opacity) {
+                el.style.opacity = '';
+                el.style.pointerEvents = '';
+                if (isMobile) el.style.display = '';
+              }
+            }
+          } else if (action === 'xformReset') {
+            clearClientXforms(clientID);
+          } else if (action === 'stageFx') {
+            const root = osRootRef.current;
+            if (root) {
+              if (msg.reset || window.innerWidth < 768) {
+                root.style.transform = '';
+                root.style.filter = '';
+                root.style.willChange = '';
+              } else {
+                const dx = typeof msg.dx === 'number' ? msg.dx : 0;
+                const dy = typeof msg.dy === 'number' ? msg.dy : 0;
+                const rot = typeof msg.rot === 'number' ? msg.rot : 0;
+                const scale = typeof msg.scale === 'number' ? msg.scale : 1;
+                root.style.transform =
+                  dx !== 0 || dy !== 0 || rot !== 0 || scale !== 1
+                    ? `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`
+                    : '';
+                const filters: string[] = [];
+                if (typeof msg.invert === 'number' && msg.invert > 0) filters.push(`invert(${msg.invert})`);
+                if (typeof msg.hue === 'number' && msg.hue !== 0) filters.push(`hue-rotate(${msg.hue.toFixed(0)}deg)`);
+                if (typeof msg.contrast === 'number' && msg.contrast !== 1) filters.push(`contrast(${msg.contrast.toFixed(2)})`);
+                if (typeof msg.saturate === 'number' && msg.saturate !== 1) filters.push(`saturate(${msg.saturate.toFixed(2)})`);
+                root.style.filter = filters.length > 0 ? filters.join(' ') : '';
+                root.style.willChange = 'transform, filter';
+              }
+            }
           }
         }
       };
 
-      // msgType === 1 => CLOSE: flush any non-newline-terminated write, silence PCM stream, unmount ephemeral surfaces
+      // msgType === 1 => CLOSE: flush any non-newline-terminated write, silence PCM/media stream, unmount ephemeral surfaces
       if (msgType === 1) {
         ctrlVDOMAudio(clientID, 0);
+        stopVDOMMedia(clientID);
+        clearClientXforms(clientID);
         const leftover = (vdomTxBufRef.current[clientID] || '').trim();
         delete vdomTxBufRef.current[clientID];
         if (leftover) dispatchLine(leftover);
@@ -900,7 +1032,7 @@ export function App() {
         if (trimmed) dispatchLine(trimmed);
       }
     },
-    [closeWin, focusWin, minimizeWin, moveWin, sendBuddyCmd, sendVDOMEvent]
+    [clearClientXforms, closeWin, focusWin, minimizeWin, moveWin, sendBuddyCmd, sendVDOMEvent]
   );
 
   const handleVDOMBinary = useCallback((clientID: number, buf: ArrayBuffer) => {
@@ -924,6 +1056,7 @@ export function App() {
       workerRef.current.terminate();
     }
     stopAllVDOMAudio();
+    clearClientXforms();
     lastConfiguredTSIPRef.current = '';
     serialBufRef.current = '';
     serialSubRef.current?.reset();
@@ -1461,7 +1594,7 @@ export function App() {
   };
 
   return (
-    <div className={`os-root ${shader.wannacry ? 'os-wannacry-active' : ''}`}>
+    <div ref={osRootRef} className={`os-root ${shader.wannacry ? 'os-wannacry-active' : ''}`}>
       <ShaderCanvas params={shader} onCompileStatus={setShaderErr} />
 
       <main className="os-desktop" aria-label="catmod.ing desktop">
