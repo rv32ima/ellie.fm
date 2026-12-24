@@ -128,3 +128,40 @@ export function playKillswitchChime() {
     o.stop(t + 0.68);
   });
 }
+
+// Generic WebAudio synth note triggered from Linux /dev/dom0 (virtio-dom).
+export function playSynthNote(
+  freq = 440,
+  duration = 0.14,
+  wave: OscillatorType = 'sawtooth',
+  gain = 0.065
+) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const safeFreq = Math.max(30, Math.min(8000, Number(freq) || 440));
+  const safeDur = Math.max(0.02, Math.min(2.5, Number(duration) || 0.14));
+  const safeGain = Math.max(0.005, Math.min(0.22, Number(gain) || 0.065));
+  const validWaves: OscillatorType[] = ['sine', 'square', 'sawtooth', 'triangle'];
+  const oscType: OscillatorType = validWaves.includes(wave) ? wave : 'sawtooth';
+
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const filt = ctx.createBiquadFilter();
+  const g = ctx.createGain();
+
+  osc.type = oscType;
+  osc.frequency.setValueAtTime(safeFreq, now);
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(Math.min(12000, safeFreq * 6), now);
+  filt.frequency.exponentialRampToValueAtTime(Math.max(180, safeFreq * 1.8), now + safeDur);
+
+  g.gain.setValueAtTime(0.0005, now);
+  g.gain.linearRampToValueAtTime(safeGain, now + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0008, now + safeDur);
+
+  osc.connect(filt);
+  filt.connect(g);
+  g.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + safeDur + 0.015);
+}

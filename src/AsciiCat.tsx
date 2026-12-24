@@ -91,7 +91,15 @@ const SPRITES: Record<Pose, string[]> = {
 
 const PURRS = ['mrrp~', 'purr :3', 'nya~', '<3'];
 
-export function AsciiCat({ onPet }: { onPet?: () => void }) {
+export function AsciiCat({
+  onPet,
+  size = 76,
+  happy = false,
+}: {
+  onPet?: () => void;
+  size?: number;
+  happy?: boolean;
+}) {
   const [pose, setPose] = useState<Pose>('idle');
   const [purr, setPurr] = useState<string | null>(null);
   const [petCount, setPetCount] = useState(0);
@@ -130,7 +138,7 @@ export function AsciiCat({ onPet }: { onPet?: () => void }) {
     }, 950);
   };
 
-  const rows = SPRITES[pose];
+  const rows = SPRITES[happy ? 'happy' : pose];
 
   return (
     <button
@@ -144,8 +152,8 @@ export function AsciiCat({ onPet }: { onPet?: () => void }) {
       <svg
         className="pixel-cat-svg"
         viewBox="0 0 16 16"
-        width="76"
-        height="76"
+        width={size}
+        height={size}
         shape-rendering="crispEdges"
         aria-hidden="true"
       >

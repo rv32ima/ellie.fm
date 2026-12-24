@@ -1883,6 +1883,35 @@ main.pay-page {
   gap: 6px;
 }
 
+/* ===== VirtIO-DOM (/dev/dom0) Preact VDOM-over-wire surfaces ===== */
+.vdom-surface {
+  color: #e4e6f0;
+  font-family: inherit;
+}
+
+.vdom-surface input,
+.vdom-surface textarea,
+.vdom-surface select {
+  background: #0b0b10;
+  color: #e4e6f0;
+  border: 1px solid var(--border-hi);
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 0.76rem;
+}
+
+.vdom-overlay-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 900;
+}
+
+.vdom-overlay-item {
+  position: fixed;
+  pointer-events: auto;
+}
+
 .vfs-kv span {
   color: #8f96a8;
 }

@@ -1,0 +1,420 @@
+import { h, type ComponentChild, type JSX } from 'preact';
+import { AsciiCat } from './AsciiCat';
+import type { WindowVariant } from './Window';
+
+export type VDOMNode =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | VDOMElement;
+
+export interface VDOMElement {
+  t?: string;
+  type?: string;
+  k?: string | number;
+  key?: string | number;
+  p?: Record<string, unknown>;
+  props?: Record<string, unknown>;
+  c?: VDOMNode | VDOMNode[];
+  children?: VDOMNode | VDOMNode[];
+}
+
+export interface VDOMSurface {
+  id: string;
+  clientId: number;
+  target: string; // 'window' | 'overlay' | 'replace:<winId>'
+  title: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  variant?: WindowVariant;
+  persist: boolean;
+  css?: string;
+  tree: VDOMNode;
+}
+
+export interface VDOMEventPayload {
+  event: string;
+  id: string;
+  surfaceId: string;
+  value?: string;
+  checked?: boolean;
+  key?: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  x?: number;
+  y?: number;
+  form?: Record<string, string>;
+}
+
+const ALLOWED_TAGS = new Set([
+  // Layout & typography
+  'div', 'span', 'p', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'strong', 'em', 'b', 'i', 'u', 's', 'small', 'hr', 'br', 'blockquote',
+  'kbd', 'mark', 'time', 'section', 'article', 'header', 'footer', 'nav',
+  'main', 'aside', 'figure', 'figcaption', 'marquee',
+  // Lists & tables
+  'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+  // Forms & interactive controls
+  'button', 'input', 'textarea', 'select', 'option', 'optgroup', 'label',
+  'form', 'fieldset', 'legend', 'progress', 'meter', 'details', 'summary',
+  'a', 'img',
+  // SVG
+  'svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline',
+  'polygon', 'text', 'tspan', 'defs', 'linearGradient', 'radialGradient', 'stop',
+]);
+
+const EVENT_MAP: Record<string, string> = {
+  onClick: 'click',
+  onDoubleClick: 'dblclick',
+  onInput: 'input',
+  onChange: 'change',
+  onSubmit: 'submit',
+  onKeyDown: 'keydown',
+  onKeyUp: 'keyup',
+  onFocus: 'focus',
+  onBlur: 'blur',
+  onMouseEnter: 'mouseenter',
+  onMouseLeave: 'mouseleave',
+  onPointerDown: 'pointerdown',
+  onPointerUp: 'pointerup',
+};
+
+const BLOCKED_PROPS = new Set([
+  'dangerouslySetInnerHTML',
+  'innerHTML',
+  'outerHTML',
+  'srcdoc',
+  'srcDoc',
+]);
+
+function isSafeUrl(val: string): boolean {
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('javascript:') || trimmed.startsWith('vbscript:')) return false;
+  if (trimmed.startsWith('data:') && !trimmed.startsWith('data:image/')) return false;
+  return true;
+}
+
+function sanitizeCss(raw: string): string {
+  return raw
+    .replace(/<\/style/gi, '')
+    .replace(/@import\b/gi, '/* blocked */')
+    .replace(/javascript\s*:/gi, '');
+}
+
+function Sparkline({
+  values = [],
+  width = 360,
+  height = 36,
+  color = '#F5A9B8',
+  min,
+  max,
+}: {
+  values?: number[];
+  width?: number;
+  height?: number;
+  color?: string;
+  min?: number;
+  max?: number;
+}) {
+  const nums = Array.isArray(values)
+    ? values.map((v) => Number(v)).filter((v) => Number.isFinite(v))
+    : [];
+  const w = Math.max(40, Number(width) || 360);
+  const ht = Math.max(16, Number(height) || 36);
+  const lo = min !== undefined ? Number(min) : Math.min(0, ...nums);
+  const hi = max !== undefined ? Number(max) : Math.max(100, ...nums);
+  const span = Math.max(1e-6, hi - lo);
+
+  const pts =
+    nums.length === 0
+      ? `0,${ht - 2} ${w},${ht - 2}`
+      : nums.length === 1
+        ? `0,${ht - ((nums[0] - lo) / span) * (ht - 6) - 3} ${w},${ht - ((nums[0] - lo) / span) * (ht - 6) - 3}`
+        : nums
+            .map((v, idx) => {
+              const x = (idx / (nums.length - 1)) * w;
+              const y = ht - ((v - lo) / span) * (ht - 6) - 3;
+              return `${x.toFixed(1)},${y.toFixed(1)}`;
+            })
+            .join(' ');
+
+  const area = `0,${ht} ${pts} ${w},${ht}`;
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${ht}`}
+      preserveAspectRatio="none"
+      style={{
+        display: 'block',
+        width: '100%',
+        height: `${ht}px`,
+        background: '#09090d',
+        border: '1px solid #22222f',
+      }}
+    >
+      <polygon points={area} fill={color} fill-opacity="0.16" />
+      <polyline
+        points={pts}
+        fill="none"
+        stroke={color}
+        stroke-width="1.6"
+        vector-effect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
+function MeterBar({
+  value = 0,
+  max = 100,
+  label,
+  color = 'var(--accent)',
+}: {
+  value?: number;
+  max?: number;
+  label?: string;
+  color?: string;
+}) {
+  const v = Number(value) || 0;
+  const m = Math.max(1e-6, Number(max) || 100);
+  const pct = Math.max(0, Math.min(100, (v / m) * 100));
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+      {label && (
+        <div style={{ fontSize: '0.68rem', color: '#9a9eb2', display: 'flex', justifyContent: 'space-between' }}>
+          <span>{label}</span>
+          <span>{Math.round(pct)}%</span>
+        </div>
+      )}
+      <div
+        style={{
+          height: '8px',
+          background: '#09090d',
+          border: '1px solid #272736',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            width: `${pct.toFixed(1)}%`,
+            height: '100%',
+            background: color,
+            transition: 'width 0.12s linear',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function VDOMBadge({
+  text = '',
+  color = 'var(--accent)',
+}: {
+  text?: string;
+  color?: string;
+}) {
+  return (
+    <span
+      style={{
+        display: 'inline-block',
+        padding: '1px 6px',
+        fontSize: '0.66rem',
+        border: `1px solid ${color}`,
+        color,
+        background: '#111118',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
+function wireEventHandler(
+  eventName: string,
+  spec: unknown,
+  surface: VDOMSurface,
+  onEvent: (clientId: number, payload: VDOMEventPayload) => void
+) {
+  let handlerId = '';
+  let preventDefault = eventName === 'submit';
+  let stopPropagation = false;
+
+  if (typeof spec === 'string') {
+    handlerId = spec;
+  } else if (spec && typeof spec === 'object') {
+    const obj = spec as Record<string, unknown>;
+    handlerId = String(obj.id ?? '');
+    if (typeof obj.preventDefault === 'boolean') preventDefault = obj.preventDefault;
+    if (typeof obj.stopPropagation === 'boolean') stopPropagation = obj.stopPropagation;
+  }
+  if (!handlerId) return undefined;
+
+  return (e: Event) => {
+    if (preventDefault) e.preventDefault();
+    if (stopPropagation) e.stopPropagation();
+
+    const payload: VDOMEventPayload = {
+      event: eventName,
+      id: handlerId,
+      surfaceId: surface.id,
+    };
+
+    const target = e.currentTarget as HTMLElement | null;
+    if (target && 'value' in target) {
+      payload.value = String((target as HTMLInputElement).value ?? '');
+    }
+    if (target && 'checked' in target && (target as HTMLInputElement).type === 'checkbox') {
+      payload.checked = Boolean((target as HTMLInputElement).checked);
+    }
+    if (eventName === 'submit' && target instanceof HTMLFormElement) {
+      const formObj: Record<string, string> = {};
+      const fd = new FormData(target);
+      fd.forEach((v, k) => {
+        formObj[k] = String(v);
+      });
+      payload.form = formObj;
+    }
+    if ('key' in e) {
+      const ke = e as KeyboardEvent;
+      payload.key = ke.key;
+      if (ke.shiftKey) payload.shiftKey = true;
+      if (ke.ctrlKey) payload.ctrlKey = true;
+      if (ke.metaKey) payload.metaKey = true;
+    }
+    if ('clientX' in e && target) {
+      const me = e as MouseEvent;
+      const r = target.getBoundingClientRect();
+      payload.x = Math.round(me.clientX - r.left);
+      payload.y = Math.round(me.clientY - r.top);
+    }
+
+    onEvent(surface.clientId, payload);
+  };
+}
+
+function renderVNode(
+  node: VDOMNode,
+  surface: VDOMSurface,
+  onEvent: (clientId: number, payload: VDOMEventPayload) => void,
+  depth = 0
+): ComponentChild {
+  if (node === null || node === undefined || typeof node === 'boolean') return null;
+  if (typeof node === 'string' || typeof node === 'number') return node;
+  if (typeof node !== 'object' || depth > 48) return null;
+
+  const rawTag = node.t ?? node.type;
+  if (typeof rawTag !== 'string' || !rawTag) return null;
+
+  const rawProps = (node.p ?? node.props ?? {}) as Record<string, unknown>;
+  const nodeKey = node.k ?? node.key ?? rawProps.key;
+
+  // Built-in catmod.ing components callable directly from VM VDOM trees
+  if (rawTag === 'PixelCat') {
+    const clickSpec = rawProps.onClick ?? rawProps.onPet;
+    const onPet = clickSpec ? wireEventHandler('click', clickSpec, surface, onEvent) : undefined;
+    return (
+      <AsciiCat
+        key={nodeKey as string | number | undefined}
+        size={typeof rawProps.size === 'number' ? rawProps.size : 64}
+        happy={Boolean(rawProps.happy)}
+        onPet={onPet ? () => onPet(new Event('click')) : undefined}
+      />
+    );
+  }
+  if (rawTag === 'Sparkline') {
+    return (
+      <Sparkline
+        key={nodeKey as string | number | undefined}
+        values={rawProps.values as number[]}
+        width={rawProps.width as number | undefined}
+        height={rawProps.height as number | undefined}
+        color={rawProps.color as string | undefined}
+        min={rawProps.min as number | undefined}
+        max={rawProps.max as number | undefined}
+      />
+    );
+  }
+  if (rawTag === 'MeterBar') {
+    return (
+      <MeterBar
+        key={nodeKey as string | number | undefined}
+        value={rawProps.value as number | undefined}
+        max={rawProps.max as number | undefined}
+        label={rawProps.label as string | undefined}
+        color={rawProps.color as string | undefined}
+      />
+    );
+  }
+  if (rawTag === 'Badge') {
+    return (
+      <VDOMBadge
+        key={nodeKey as string | number | undefined}
+        text={String(rawProps.text ?? '')}
+        color={rawProps.color as string | undefined}
+      />
+    );
+  }
+
+  if (!ALLOWED_TAGS.has(rawTag)) return null;
+
+  const cleanProps: Record<string, unknown> = {};
+  if (nodeKey !== undefined) cleanProps.key = nodeKey;
+
+  for (const [k, v] of Object.entries(rawProps)) {
+    if (k === 'key' || BLOCKED_PROPS.has(k)) continue;
+    if (k in EVENT_MAP) {
+      const fn = wireEventHandler(EVENT_MAP[k], v, surface, onEvent);
+      if (fn) cleanProps[k] = fn;
+      continue;
+    }
+    if (k.startsWith('on')) continue; // ignore arbitrary non-allowlisted event attrs
+    if ((k === 'href' || k === 'src' || k === 'action') && typeof v === 'string') {
+      if (!isSafeUrl(v)) continue;
+    }
+    if (k === 'style' && v && typeof v === 'object') {
+      cleanProps.style = v as JSX.CSSProperties;
+      continue;
+    }
+    cleanProps[k] = v;
+  }
+
+  // External links default to opening cleanly in a new tab
+  if (rawTag === 'a' && typeof cleanProps.href === 'string' && /^https?:\/\//i.test(cleanProps.href)) {
+    cleanProps.target ??= '_blank';
+    cleanProps.rel ??= 'noopener noreferrer';
+  }
+
+  const rawChildren = node.c ?? node.children;
+  let renderedChildren: ComponentChild = null;
+  if (Array.isArray(rawChildren)) {
+    renderedChildren = rawChildren.map((ch) => renderVNode(ch, surface, onEvent, depth + 1));
+  } else if (rawChildren !== undefined) {
+    renderedChildren = renderVNode(rawChildren, surface, onEvent, depth + 1);
+  }
+
+  return h(rawTag, cleanProps, renderedChildren);
+}
+
+export function VirtioDOMRenderer({
+  surface,
+  onEvent,
+}: {
+  surface: VDOMSurface;
+  onEvent: (clientId: number, payload: VDOMEventPayload) => void;
+}) {
+  return (
+    <div className="vdom-surface" data-vdom-id={surface.id}>
+      {surface.css && <style>{sanitizeCss(surface.css)}</style>}
+      {renderVNode(surface.tree, surface, onEvent, 0)}
+    </div>
+  );
+}

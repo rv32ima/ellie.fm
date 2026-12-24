@@ -303,6 +303,12 @@ async function startVM() {
       });
     }
 
+    if (self.rvSetVDOMTX) {
+      self.rvSetVDOMTX((clientID, msgType, text) => {
+        self.postMessage({ type: 'vdom_tx', clientID, msgType, text });
+      });
+    }
+
     booted = true;
     paused = false;
     lastStatTime = performance.now();
@@ -364,6 +370,12 @@ self.onmessage = (ev) => {
         break;
       case 'net_port':
         attachNetPort(msg.port || null);
+        break;
+      case 'vdom_event':
+        if (booted && self.rvVDOMPushEvent) {
+          self.rvVDOMPushEvent(msg.clientID || 0, String(msg.text || ''));
+          wakeNow();
+        }
         break;
     }
   } catch (e) {

@@ -26,8 +26,15 @@ import {
   VirtioFSAlertWindow,
 } from './ChaosWindows';
 import { WannaCryWindow } from './WannaCryWindow';
+import { VirtioDOMRenderer, type VDOMEventPayload, type VDOMSurface } from './VirtioDOM';
 import { Window, type WindowVariant } from './Window';
-import { playErrorChord, playGlitchDrop, playKillswitchChime, playSoftClick } from './sfx';
+import {
+  playErrorChord,
+  playGlitchDrop,
+  playKillswitchChime,
+  playSoftClick,
+  playSynthNote,
+} from './sfx';
 
 type LinkProps = {
   children: ComponentChildren;
@@ -59,6 +66,7 @@ interface WinState {
   variant?: WindowVariant;
   wcryTag?: boolean;
   dynamicBody?: string;
+  vdomSurfaceId?: string;
 }
 
 const TS_STORAGE_PREFIX = 'catmod_ts_state:';
@@ -242,6 +250,12 @@ export function App() {
   const [vmStats, setVMStats] = useState<VMStats | null>(null);
   const [vmShellReady, setVMShellReady] = useState(false);
   const [vmBootSeq, setVMBootSeq] = useState(0);
+  const [vdomSurfaces, setVDOMSurfaces] = useState<Record<string, VDOMSurface>>({});
+  const vdomSurfacesRef = useRef<Record<string, VDOMSurface>>({});
+  vdomSurfacesRef.current = vdomSurfaces;
+  const vdomTxBufRef = useRef<Record<number, string>>({});
+  const windowsRef = useRef<WinState[]>(windows);
+  windowsRef.current = windows;
   const serialBufRef = useRef('');
   const serialSubRef = useRef<SerialSubscriber | null>(null);
   const termSizeRef = useRef({ rows: 24, cols: 80 });
@@ -318,13 +332,39 @@ export function App() {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, x, y } : w)));
   }, []);
 
+  const sendVDOMEvent = useCallback((clientID: number, payload: VDOMEventPayload | Record<string, unknown>) => {
+    if (!workerRef.current) return;
+    workerRef.current.postMessage({
+      type: 'vdom_event',
+      clientID,
+      text: `${JSON.stringify(payload)}\n`,
+    });
+  }, []);
+
   const closeWin = useCallback((id: string) => {
+    const win = windowsRef.current.find((w) => w.id === id);
+    if (win?.vdomSurfaceId) {
+      const surf = vdomSurfacesRef.current[win.vdomSurfaceId];
+      if (surf) {
+        sendVDOMEvent(surf.clientId, {
+          event: 'close',
+          id: surf.id,
+          surfaceId: surf.id,
+        });
+      }
+      setVDOMSurfaces((prev) => {
+        if (!(win.vdomSurfaceId! in prev)) return prev;
+        const next = { ...prev };
+        delete next[win.vdomSurfaceId!];
+        return next;
+      });
+    }
     setWindows((prev) =>
       prev
-        .filter((w) => !(w.id === id && w.dynamicBody !== undefined))
+        .filter((w) => !(w.id === id && (w.dynamicBody !== undefined || w.vdomSurfaceId !== undefined)))
         .map((w) => (w.id === id ? { ...w, open: false } : w))
     );
-  }, []);
+  }, [sendVDOMEvent]);
 
   const minimizeWin = useCallback((id: string) => {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, minimized: true } : w)));
@@ -650,6 +690,233 @@ export function App() {
     };
   }, []);
 
+  const handleVDOMMessage = useCallback(
+    (clientID: number, msgType: number, text: string) => {
+      const dispatchLine = (chunk: string) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(chunk);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        const op = String(msg.op || '');
+
+        if (op === 'mount' || op === 'render') {
+          const surfId = String(msg.id || `vdom-${clientID}`);
+          const target = String(msg.target || 'window');
+          const title = String(msg.title || surfId);
+          const width = typeof msg.width === 'number' ? Math.max(180, Math.min(920, msg.width)) : undefined;
+          const x = typeof msg.x === 'number' ? msg.x : undefined;
+          const y = typeof msg.y === 'number' ? msg.y : undefined;
+          const variant = (typeof msg.variant === 'string' ? msg.variant : 'default') as WindowVariant;
+          const persist = Boolean(msg.persist);
+          const css = typeof msg.css === 'string' ? msg.css : undefined;
+          const tree = (msg.tree ?? msg.node ?? null) as VDOMSurface['tree'];
+
+          const nextSurf: VDOMSurface = {
+            id: surfId,
+            clientId: clientID,
+            target,
+            title,
+            x,
+            y,
+            width,
+            variant,
+            persist,
+            css,
+            tree,
+          };
+
+          setVDOMSurfaces((prev) => ({ ...prev, [surfId]: nextSurf }));
+
+          if (target === 'window') {
+            const winId = `vdom-${surfId}`;
+            setWindows((prev) => {
+              const existing = prev.find((w) => w.id === winId);
+              if (existing) {
+                return prev.map((w) =>
+                  w.id === winId
+                    ? {
+                        ...w,
+                        title,
+                        width: width ?? w.width,
+                        x: x ?? w.x,
+                        y: y ?? w.y,
+                        variant,
+                        open: true,
+                        minimized: false,
+                      }
+                    : w
+                );
+              }
+              const z = ++nextZRef.current;
+              setActiveWinId(winId);
+              const wWidth = width ?? 380;
+              const offset = (nextDynWinRef.current++ % 7) * 26;
+              const maxX = Math.max(24, window.innerWidth - wWidth - 20);
+              const maxY = Math.max(24, window.innerHeight - 280);
+              return [
+                ...prev,
+                {
+                  id: winId,
+                  title,
+                  x: Math.max(12, Math.min(maxX, x ?? Math.floor((window.innerWidth - wWidth) / 2) + offset - 60)),
+                  y: Math.max(12, Math.min(maxY, y ?? 90 + offset)),
+                  width: wWidth,
+                  z,
+                  open: true,
+                  minimized: false,
+                  variant,
+                  vdomSurfaceId: surfId,
+                },
+              ];
+            });
+          }
+          return;
+        }
+
+        if (op === 'unmount') {
+          const targetId = typeof msg.id === 'string' && msg.id ? msg.id : null;
+          const removeIds = targetId
+            ? [targetId]
+            : Object.values(vdomSurfacesRef.current)
+                .filter((s) => s.clientId === clientID)
+                .map((s) => s.id);
+          if (removeIds.length > 0) {
+            const removeSet = new Set(removeIds);
+            setVDOMSurfaces((prev) => {
+              const next = { ...prev };
+              for (const id of removeIds) delete next[id];
+              return next;
+            });
+            setWindows((prev) =>
+              prev.filter((w) => !(w.vdomSurfaceId && removeSet.has(w.vdomSurfaceId)))
+            );
+          }
+          return;
+        }
+
+        if (op === 'audio') {
+          playSynthNote(
+            Number(msg.freq) || 440,
+            Number(msg.duration) || 0.14,
+            (typeof msg.wave === 'string' ? msg.wave : 'sawtooth') as OscillatorType,
+            typeof msg.gain === 'number' ? msg.gain : 0.065
+          );
+          return;
+        }
+
+        if (op === 'query') {
+          const reqId = String(msg.reqId || '');
+          sendVDOMEvent(clientID, {
+            event: 'query',
+            reqId,
+            viewport: { w: window.innerWidth, h: window.innerHeight },
+            windows: windowsRef.current.map((w) => ({
+              id: w.id,
+              title: w.title,
+              x: w.x,
+              y: w.y,
+              width: w.width,
+              open: w.open,
+              minimized: w.minimized,
+            })),
+            surfaces: Object.values(vdomSurfacesRef.current).map((s) => ({
+              id: s.id,
+              target: s.target,
+              title: s.title,
+              persist: s.persist,
+            })),
+          });
+          return;
+        }
+
+        if (op === 'desktop') {
+          const action = String(msg.action || '');
+          const winId = String(msg.window || msg.id || '');
+          if (action === 'focus' && winId) focusWin(winId);
+          else if (action === 'close' && winId) closeWin(winId);
+          else if (action === 'minimize' && winId) minimizeWin(winId);
+          else if (action === 'open' && winId) focusWin(winId);
+          else if (action === 'move' && winId && typeof msg.x === 'number' && typeof msg.y === 'number') {
+            moveWin(winId, msg.x, msg.y);
+          } else if (action === 'theme') {
+            if (typeof msg.accent === 'string') setAccent(msg.accent);
+            if (typeof msg.bg === 'string') setBgColor(msg.bg);
+          } else if (action === 'title' && typeof msg.title === 'string') {
+            setSiteTitle(msg.title);
+          } else if (action === 'shader') {
+            if (typeof msg.preset === 'string' && ['kitty', 'acid', 'crt', 'calm'].includes(msg.preset)) {
+              setShader((s) => ({
+                ...s,
+                preset: msg.preset as ShaderParams['preset'],
+                customFrag: null,
+                calm: msg.preset === 'calm',
+              }));
+            }
+            if (typeof msg.key === 'string' && typeof msg.val === 'number') {
+              setShader((s) => ({ ...s, calm: false, [msg.key as string]: msg.val as number }));
+            }
+          } else if (action === 'shimeji') {
+            sendBuddyCmd(
+              (typeof msg.cmd === 'string' ? msg.cmd : 'add') as BuddyCommand['action'],
+              Number(msg.count) || 1
+            );
+          }
+        }
+      };
+
+      // msgType === 1 => CLOSE: flush any non-newline-terminated write, then unmount ephemeral surfaces
+      if (msgType === 1) {
+        const leftover = (vdomTxBufRef.current[clientID] || '').trim();
+        delete vdomTxBufRef.current[clientID];
+        if (leftover) dispatchLine(leftover);
+
+        const toRemove: string[] = [];
+        for (const s of Object.values(vdomSurfacesRef.current)) {
+          if (s.clientId === clientID && !s.persist) {
+            toRemove.push(s.id);
+          }
+        }
+        if (toRemove.length === 0) return;
+        const removeSet = new Set(toRemove);
+        setVDOMSurfaces((prev) => {
+          const next = { ...prev };
+          for (const id of toRemove) delete next[id];
+          return next;
+        });
+        setWindows((prev) =>
+          prev.filter((w) => !(w.vdomSurfaceId && removeSet.has(w.vdomSurfaceId)))
+        );
+        return;
+      }
+
+      // Reassemble multi-write (>4096 byte stdio BUFSIZ) JSON lines cleanly per client_id!
+      const combined = (vdomTxBufRef.current[clientID] || '') + text;
+      const parts = combined.split('\n');
+      const tail = parts.pop() || '';
+      if (tail.length > 0 && tail.length < 262144) {
+        // Also support single complete JSON packet without trailing newline
+        try {
+          JSON.parse(tail);
+          delete vdomTxBufRef.current[clientID];
+          parts.push(tail);
+        } catch {
+          vdomTxBufRef.current[clientID] = tail;
+        }
+      } else {
+        delete vdomTxBufRef.current[clientID];
+      }
+
+      for (const line of parts) {
+        const trimmed = line.trim();
+        if (trimmed) dispatchLine(trimmed);
+      }
+    },
+    [closeWin, focusWin, minimizeWin, moveWin, sendBuddyCmd, sendVDOMEvent]
+  );
+
   const bootVM = useCallback(() => {
     if (workerRef.current) {
       workerRef.current.terminate();
@@ -657,6 +924,9 @@ export function App() {
     lastConfiguredTSIPRef.current = '';
     serialBufRef.current = '';
     serialSubRef.current?.reset();
+    vdomTxBufRef.current = {};
+    setVDOMSurfaces({});
+    setWindows((prev) => prev.filter((w) => w.vdomSurfaceId === undefined));
     setVMShellReady(false);
     setVMBootSeq((n) => n + 1);
     setVMProgress('initializing wasm worker...');
@@ -689,6 +959,9 @@ export function App() {
         case 'dom':
           handleDOMBridgeLine(msg.line);
           break;
+        case 'vdom_tx':
+          handleVDOMMessage(msg.clientID, msg.msgType, msg.text);
+          break;
         case 'stats':
           setVMStats({
             compiledBlocks: msg.compiledBlocks,
@@ -704,7 +977,7 @@ export function App() {
       }
     };
     w.postMessage({ type: 'boot' });
-  }, [appendSerial, handleDOMBridgeLine, pairNetChannel]);
+  }, [appendSerial, handleDOMBridgeLine, handleVDOMMessage, pairNetChannel]);
 
   const disconnectTailscale = useCallback(() => {
     lastConfiguredTSIPRef.current = '';
@@ -954,6 +1227,18 @@ export function App() {
   );
 
   const renderWindowBody = (w: WinState) => {
+    // Allow any VM /dev/dom0 surface with target "replace:<winId>" to take over a window body!
+    const replacement = Object.values(vdomSurfaces).find((s) => s.target === `replace:${w.id}`);
+    if (replacement) {
+      return <VirtioDOMRenderer surface={replacement} onEvent={sendVDOMEvent} />;
+    }
+
+    if (w.vdomSurfaceId) {
+      const surf = vdomSurfaces[w.vdomSurfaceId];
+      if (!surf) return null;
+      return <VirtioDOMRenderer surface={surf} onEvent={sendVDOMEvent} />;
+    }
+
     if (w.id === 'welcome') {
       return (
         <div className="welcome-body">
@@ -1220,13 +1505,33 @@ export function App() {
               variant={w.variant}
               onFocus={focusWin}
               onMove={moveWin}
-              onMinimize={w.dynamicBody === undefined ? minimizeWin : undefined}
+              onMinimize={w.dynamicBody === undefined && w.vdomSurfaceId === undefined ? minimizeWin : undefined}
               onClose={closeWin}
             >
               {renderWindowBody(w)}
             </Window>
           ))}
       </main>
+
+      {Object.values(vdomSurfaces).some((s) => s.target === 'overlay') && (
+        <div className="vdom-overlay-layer">
+          {Object.values(vdomSurfaces)
+            .filter((s) => s.target === 'overlay')
+            .map((s) => (
+              <div
+                key={s.id}
+                className="vdom-overlay-item"
+                style={{
+                  left: s.x !== undefined ? `${s.x}px` : undefined,
+                  top: s.y !== undefined ? `${s.y}px` : undefined,
+                  width: s.width !== undefined ? `${s.width}px` : undefined,
+                }}
+              >
+                <VirtioDOMRenderer surface={s} onEvent={sendVDOMEvent} />
+              </div>
+            ))}
+        </div>
+      )}
 
       <ShimejiLayer
         command={buddyCmd}
