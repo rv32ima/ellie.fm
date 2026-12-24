@@ -10,6 +10,61 @@ let lastInstret = 0;
 let pendingDomSync = null;
 let netPort = null;
 
+const LAZY_ASSETS = {
+  'badapple.bin': '/vm/assets/badapple.bin.zbin',
+  'badapple.adpcm': '/vm/assets/badapple.adpcm.zbin',
+  'doom1.wad': '/vm/assets/doom1.wad.zbin',
+};
+const loadedAssets = new Set();
+const inflightAssets = new Map();
+
+async function ensureLazyAsset(name) {
+  if (loadedAssets.has(name)) return true;
+  const url = LAZY_ASSETS[name];
+  if (!url) throw new Error(`unknown asset: ${name}`);
+  let p = inflightAssets.get(name);
+  if (!p) {
+    p = (async () => {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
+      const gz = new Uint8Array(await resp.arrayBuffer());
+      const raw = await gunzipBytes(gz);
+      if (!self.rvPutAsset || !self.rvPutAsset(name, raw)) {
+        throw new Error('rvPutAsset failed');
+      }
+      loadedAssets.add(name);
+    })().finally(() => {
+      inflightAssets.delete(name);
+    });
+    inflightAssets.set(name, p);
+  }
+  await p;
+  return true;
+}
+
+function handleFetchAsset(clientID, name) {
+  queueMicrotask(async () => {
+    try {
+      await ensureLazyAsset(name);
+      if (booted && self.rvVDOMPushEvent) {
+        self.rvVDOMPushEvent(
+          clientID,
+          JSON.stringify({ event: 'asset', name, ok: true, path: `/dom/assets/${name}` }) + '\n'
+        );
+        wakeNow();
+      }
+    } catch (err) {
+      if (booted && self.rvVDOMPushEvent) {
+        self.rvVDOMPushEvent(
+          clientID,
+          JSON.stringify({ event: 'asset', name, ok: false, error: String(err) }) + '\n'
+        );
+        wakeNow();
+      }
+    }
+  });
+}
+
 // Sub-millisecond 0ms yield channel (avoids browser 4ms nested setTimeout clamp!)
 const tickChannel = new MessageChannel();
 tickChannel.port1.onmessage = () => {
@@ -341,9 +396,31 @@ async function startVM() {
       self.rvSetVDOMTX((clientID, msgType, data) => {
         if (msgType === 2 && data instanceof Uint8Array) {
           self.postMessage({ type: 'vdom_bin', clientID, buf: data.buffer }, [data.buffer]);
-        } else {
-          self.postMessage({ type: 'vdom_tx', clientID, msgType, text: data });
+          return;
         }
+        if (msgType === 0 && typeof data === 'string' && data.includes('"fetch_asset"')) {
+          const lines = data.split('\n');
+          const passthrough = [];
+          for (const raw of lines) {
+            const trimmed = raw.trim();
+            if (!trimmed) continue;
+            if (trimmed.includes('"fetch_asset"')) {
+              try {
+                const parsed = JSON.parse(trimmed);
+                if (parsed && parsed.op === 'fetch_asset' && typeof parsed.name === 'string') {
+                  handleFetchAsset(clientID, parsed.name);
+                  continue;
+                }
+              } catch {}
+            }
+            passthrough.push(trimmed);
+          }
+          if (passthrough.length > 0) {
+            self.postMessage({ type: 'vdom_tx', clientID, msgType, text: passthrough.join('\n') + '\n' });
+          }
+          return;
+        }
+        self.postMessage({ type: 'vdom_tx', clientID, msgType, text: data });
       });
     }
 

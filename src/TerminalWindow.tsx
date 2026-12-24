@@ -342,7 +342,7 @@ export function TerminalWindow({
               go-riscv · linux 6.18 (rv64gc)
               <span className="term-cursor" aria-hidden="true" />
             </div>
-            <div className="term-splash-dim">virtiofs /dom · virtio-dom /dev/dom0 · ~16 mb on demand</div>
+            <div className="term-splash-dim">virtiofs /dom · virtio-dom /dev/dom0 · ~10 mb on demand</div>
           </div>
           <div className="launcher-row">
             <button type="button" className="chip-btn chip-primary" onClick={onBoot}>
