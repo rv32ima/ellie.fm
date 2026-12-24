@@ -354,7 +354,7 @@ export function App() {
       if (!win?.vdomSurfaceId) return;
       const surf = vdomSurfacesRef.current[win.vdomSurfaceId];
       if (!surf) return;
-      pendingResizeRef.current[id] = { clientId: surf.clientId, surfaceId: surf.id, width, height };
+      pendingResizeRef.current[id] = { clientId: surf.clientId, surfaceId: surf.localId, width, height };
       if (resizeRafRef.current === null) {
         resizeRafRef.current = requestAnimationFrame(() => {
           resizeRafRef.current = null;
@@ -383,8 +383,8 @@ export function App() {
         ctrlVDOMAudio(surf.clientId, 0);
         sendVDOMEvent(surf.clientId, {
           event: 'close',
-          id: surf.id,
-          surfaceId: surf.id,
+          id: surf.localId,
+          surfaceId: surf.localId,
         });
       }
       setVDOMSurfaces((prev) => {
@@ -621,9 +621,11 @@ export function App() {
         const op = String(msg.op || '');
 
         if (op === 'mount' || op === 'render') {
-          const surfId = String(msg.id || `vdom-${clientID}`);
+          const localId = String(msg.id || `vdom-${clientID}`);
+          const persist = Boolean(msg.persist);
+          const surfId = persist ? localId : `${clientID}:${localId}`;
           const target = String(msg.target || 'window');
-          const title = String(msg.title || surfId);
+          const title = String(msg.title || localId);
           const width = typeof msg.width === 'number' ? Math.max(180, Math.min(1280, msg.width)) : undefined;
           const height = typeof msg.height === 'number' ? Math.max(140, Math.min(1080, msg.height)) : undefined;
           const resizable = typeof msg.resizable === 'boolean' ? msg.resizable : undefined;
@@ -649,12 +651,12 @@ export function App() {
                   headerColor: typeof msg.headerColor === 'string' ? msg.headerColor : undefined,
                 }
               : undefined;
-          const persist = Boolean(msg.persist);
           const css = typeof msg.css === 'string' ? msg.css : undefined;
           const tree = (msg.tree ?? msg.node ?? null) as VDOMSurface['tree'];
 
           const nextSurf: VDOMSurface = {
             id: surfId,
+            localId,
             clientId: clientID,
             target,
             title,
@@ -735,11 +737,18 @@ export function App() {
 
         if (op === 'unmount') {
           const targetId = typeof msg.id === 'string' && msg.id ? msg.id : null;
-          const removeIds = targetId
-            ? [targetId]
-            : Object.values(vdomSurfacesRef.current)
-                .filter((s) => s.clientId === clientID)
-                .map((s) => s.id);
+          const allSurfs = Object.values(vdomSurfacesRef.current);
+          let removeIds: string[];
+          if (targetId) {
+            const scoped = `${clientID}:${targetId}`;
+            const ownMatch = allSurfs.filter((s) => s.id === scoped);
+            removeIds =
+              ownMatch.length > 0
+                ? ownMatch.map((s) => s.id)
+                : allSurfs.filter((s) => s.id === targetId || s.localId === targetId).map((s) => s.id);
+          } else {
+            removeIds = allSurfs.filter((s) => s.clientId === clientID).map((s) => s.id);
+          }
           if (removeIds.length > 0) {
             const removeSet = new Set(removeIds);
             setVDOMSurfaces((prev) => {
@@ -900,7 +909,7 @@ export function App() {
     if (bytes[0] !== 0x56 || bytes[1] !== 0x44 || bytes[2] !== 0x42 || bytes[3] !== 0x01) return;
     const kind = bytes[4];
     if (kind === 1) {
-      dispatchVDOMCanvasPacket(bytes);
+      dispatchVDOMCanvasPacket(clientID, bytes);
     } else if (kind === 2 && bytes.length > 16) {
       const sampleRate = bytes[8] | (bytes[9] << 8);
       const channels = bytes[10] || 1;

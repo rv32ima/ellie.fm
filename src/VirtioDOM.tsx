@@ -23,7 +23,8 @@ export interface VDOMElement {
 }
 
 export interface VDOMSurface {
-  id: string;
+  id: string; // globally unique host key (clientId:localId for ephemeral surfaces)
+  localId: string; // guest-chosen surface id
   clientId: number;
   target: string; // 'window' | 'overlay' | 'replace:<winId>'
   title: string;
@@ -289,7 +290,7 @@ function wireEventHandler(
     const payload: VDOMEventPayload = {
       event: eventName,
       id: handlerId,
-      surfaceId: surface.id,
+      surfaceId: surface.localId,
     };
 
     const target = e.currentTarget as HTMLElement | null;
@@ -419,11 +420,11 @@ function renderVNode(
     cleanProps.rel ??= 'noopener noreferrer';
   }
 
-  // Register <canvas data-canvas-id="..."> for binary /dev/dom0 draw-list packets
+  // Register <canvas data-canvas-id="..."> scoped per clientId so multiple instances never collide
   if (rawTag === 'canvas') {
     const cid = String(rawProps['data-canvas-id'] ?? rawProps.canvasId ?? '');
     if (cid) {
-      cleanProps.ref = getVDOMCanvasRef(cid);
+      cleanProps.ref = getVDOMCanvasRef(`${surface.clientId}:${cid}`);
     }
   } else if (rawProps.autoFocus) {
     cleanProps.ref = focusOnMountRef;

@@ -309,21 +309,22 @@ function executeDrawOps(entry: CanvasEntry, bytes: Uint8Array, startOff: number)
   }
 }
 
-export function dispatchVDOMCanvasPacket(bytes: Uint8Array) {
+export function dispatchVDOMCanvasPacket(clientId: number, bytes: Uint8Array) {
   // Header [0..8] already validated as "VDB\x01" kind=1
   if (bytes.length < 10) return;
   const idLen = bytes[8];
   if (9 + idLen > bytes.length) return;
-  const id = decoder.decode(bytes.subarray(9, 9 + idLen));
+  const localId = decoder.decode(bytes.subarray(9, 9 + idLen));
+  const key = `${clientId}:${localId}`;
   const opsOff = 9 + idLen;
 
-  const entry = canvases.get(id);
+  const entry = canvases.get(key);
   if (!entry) {
     // Queue up to 4 packets (e.g. SET_PALETTE + initial frame) before Preact mounts <canvas>
-    const q = pendingDraws.get(id) || [];
+    const q = pendingDraws.get(key) || [];
     if (q.length >= 4) q.shift();
     q.push(bytes.slice(opsOff));
-    pendingDraws.set(id, q);
+    pendingDraws.set(key, q);
     return;
   }
   executeDrawOps(entry, bytes, opsOff);
