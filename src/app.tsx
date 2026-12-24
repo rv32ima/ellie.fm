@@ -147,14 +147,14 @@ export function App() {
     const pad = Math.max(20, Math.min(44, Math.floor((w - 1100) * 0.12)));
 
     const welcomeW = 430;
-    const linksW = 440;
+    const linksW = 488;
     const winampW = 332;
-    const termW = Math.min(600, Math.max(480, Math.floor(w * 0.42)));
+    const termW = Math.min(580, Math.max(480, Math.floor(w * 0.40)));
 
     const rightLinksX = Math.max(welcomeW + pad + 24, w - linksW - pad);
     const rightWinampX = Math.max(termW + pad + 24, w - winampW - pad);
-    const termY = Math.max(266, Math.min(h - 462, 340));
-    const winampY = Math.max(356, h - 432);
+    const termY = Math.max(276, Math.min(h - 454, 340));
+    const winampY = Math.max(468, h - 280);
 
     return [
       {

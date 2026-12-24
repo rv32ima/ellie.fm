@@ -52,7 +52,7 @@ export function WinampWindow({ calm }: { calm: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [showEQ, setShowEQ] = useState(false);
-  const [showPL, setShowPL] = useState(true);
+  const [showPL, setShowPL] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState(true);
   const [vol, setVol] = useState(76);
