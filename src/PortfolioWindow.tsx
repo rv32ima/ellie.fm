@@ -19,18 +19,46 @@ const WORK_PROJECTS: ProjectItem[] = [
     stack: 'go · geneve · linux networking',
     metric: '10k+ qps',
     summary:
-      'built a Go traffic-mirroring daemon that ingests GENEVE-encapsulated production traffic and replays 10k+ QPS onto shadow and test RTB bidders, enabling realistic load and tail-latency validation against live bidstreams before rollout.',
+      'built a Go traffic-mirroring daemon ingesting GENEVE-encapsulated production bidstreams and replaying 10k+ QPS onto shadow and test RTB bidders, paired with a 30-minute healthy bake deploy gate for live tail-latency validation before rollout.',
   },
   {
     name: 'nixos low-latency serving migration',
-    stack: 'nixos · linux · flakes',
+    stack: 'nixos · linux · hydra · tracy',
     metric: 'p99 75-100ms -> 20ms',
     summary:
-      'migrated production RTB serving nodes onto declarative, stripped-down NixOS images with deterministic builds and tuned runtime/kernel configuration, cutting p99 bidding latency from 75-100ms down to 20ms.',
+      'migrated a 100k+ QPS Zig ad bidder from Kubernetes onto declarative NixOS nodes across two regions, cutting p99 bidding latency from 75-100ms down to 20ms, and rolled out Nix across 200+ machines, Nix-built containers, Hydra deploys, and Tracy profiling.',
+  },
+  {
+    name: 'anycast reverse proxy & wireguard mesh',
+    stack: 'nixos · wireguard · go · nats',
+    metric: '12 us pops',
+    summary:
+      'built and operated an Anycast reverse proxy across a dozen US PoPs on NixOS alongside a Go + NATS WireGuard mesh control plane, private cloud microVM infrastructure, DPU networking R&D, and remote-cached Bazel CI (<2 min no-op builds).',
+  },
+  {
+    name: 'real-time game telemetry & k8s backend',
+    stack: 'clickhouse · victoriametrics · k8s',
+    metric: '113.4k peak ccu',
+    summary:
+      'built real-time player analytics on ClickHouse and VictoriaMetrics ingesting from 38k+ game servers (5M active time series, 129B data points) alongside a Kubernetes backend serving 17.9k req/s peak across 113.4k concurrent players.',
+  },
+  {
+    name: 'zero-alloc parsers & embedded yocto linux',
+    stack: 'systems · ion / msgpack · yocto',
+    summary:
+      'hand-wrote a zero-allocation Amazon Ion & MessagePack parser with arbitrary-precision arithmetic, and built a custom Yocto Linux distribution for the NVIDIA Jetson Nano SBC.',
   },
 ];
 
 const PERSONAL_PROJECTS: ProjectItem[] = [
+  {
+    name: 't4t.net (AS395388)',
+    stack: 'bgp · bird · nixos · mellanox spectrum',
+    metric: 'ipv4 /24 · ipv6 /48',
+    href: 'https://t4t.net',
+    summary:
+      'got fed up with being a customer of an ISP, so i built one: an experimental autonomous system for trans people, colocated at KOMO Plaza in Seattle. announces an IPv4 /24 and IPv6 /48 via BIRD over redundant transit (RFC 5549 next hops, Routinator RPKI), running NixOS fleet-wide including a Mellanox Spectrum switch-router on a custom kernel, pull-based Hydra deploys, iPXE netboot, step-ca, and OpenBao.',
+  },
   {
     name: 'go-riscv & catmod.ing',
     stack: 'go · rv64gc · wasm · c',
@@ -40,11 +68,10 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
       'RV64GC Linux 6.18 emulator compiled to WebAssembly with a dynamic RV64-to-WASM basic-block JIT, virtio-fs (/dom), virtio-net (in-browser Tailscale node), and a custom virtio-dom (/dev/dom0) protocol driving Preact VDOM, binary framebuffers, WebGL2 shaders, and WebAudio directly from guest C binaries.',
   },
   {
-    name: 't4t.net (AS215360)',
-    stack: 'bgp · nixos · networking',
-    href: 'https://t4t.net',
+    name: 'vex-v5-research',
+    stack: 'reverse engineering · hardware · linux',
     summary:
-      'experimental autonomous network and self-hosted infrastructure built for trans people, managed declaratively with NixOS.',
+      'deep hardware and firmware reverse engineering of the Vex V5 controller (with a Saleae logic analyzer) to figure out how to boot Linux on it.',
   },
 ];
 
