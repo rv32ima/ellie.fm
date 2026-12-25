@@ -270,6 +270,7 @@ export function App() {
   const [vdomSurfaces, setVDOMSurfaces] = useState<Record<string, VDOMSurface>>({});
   const vdomSurfacesRef = useRef<Record<string, VDOMSurface>>({});
   const osRootRef = useRef<HTMLDivElement | null>(null);
+  const osDesktopRef = useRef<HTMLElement | null>(null);
   const xformedWinsRef = useRef<Map<number, Set<string>>>(new Map());
 
   const clearClientXforms = useCallback((clientID?: number) => {
@@ -284,6 +285,9 @@ export function App() {
           el.style.boxShadow = '';
           el.style.pointerEvents = '';
           el.style.willChange = '';
+          delete el.dataset.vdomGlow;
+          delete el.dataset.vdomFilter;
+          delete el.dataset.vdomOpacity;
         }
       }
     };
@@ -297,10 +301,13 @@ export function App() {
       for (const ids of xformedWinsRef.current.values()) clearIds(ids);
       xformedWinsRef.current.clear();
     }
-    if (osRootRef.current) {
-      osRootRef.current.style.transform = '';
-      osRootRef.current.style.filter = '';
-      osRootRef.current.style.willChange = '';
+    const stageEl = osDesktopRef.current || osRootRef.current;
+    if (stageEl) {
+      stageEl.style.transform = '';
+      stageEl.style.filter = '';
+      stageEl.style.willChange = '';
+      delete stageEl.dataset.vdomStageTf;
+      delete stageEl.dataset.vdomStageFilter;
     }
   }, []);
   vdomSurfacesRef.current = vdomSurfaces;
@@ -943,50 +950,81 @@ export function App() {
               if (scale !== 1) tf += ` scale(${scale.toFixed(3)})`;
               if (skew !== 0) tf += ` skewX(${skew.toFixed(2)}deg)`;
               el.style.transform = tf;
-              el.style.willChange = 'transform, filter';
+              if (!el.style.willChange) el.style.willChange = 'transform';
+
               const filters: string[] = [];
               if (typeof raw.invert === 'number' && raw.invert > 0) filters.push(`invert(${raw.invert})`);
               if (typeof raw.hue === 'number' && raw.hue !== 0) filters.push(`hue-rotate(${raw.hue.toFixed(0)}deg)`);
               if (typeof raw.sat === 'number' && raw.sat !== 1) filters.push(`saturate(${raw.sat.toFixed(2)})`);
-              el.style.filter = filters.length > 0 ? filters.join(' ') : '';
-              if (typeof raw.glow === 'string') {
-                el.style.boxShadow = raw.glow ? `0 0 0 2px ${raw.glow}, 0 0 24px ${raw.glow}` : '';
+              const nextFilter = filters.length > 0 ? filters.join(' ') : '';
+              if ((el.dataset.vdomFilter || '') !== nextFilter) {
+                el.dataset.vdomFilter = nextFilter;
+                el.style.filter = nextFilter;
               }
-              if (typeof raw.opacity === 'number') {
-                el.style.opacity = String(raw.opacity);
-                el.style.pointerEvents = raw.opacity <= 0.01 ? 'none' : '';
-                if (isMobile) el.style.display = raw.opacity <= 0.01 ? 'none' : '';
-              } else if (el.style.opacity) {
-                el.style.opacity = '';
-                el.style.pointerEvents = '';
-                if (isMobile) el.style.display = '';
+
+              if (typeof raw.glow === 'string') {
+                if ((el.dataset.vdomGlow || '') !== raw.glow) {
+                  el.dataset.vdomGlow = raw.glow;
+                  el.style.boxShadow = raw.glow
+                    ? `0 0 0 2px ${raw.glow}, 5px 5px 0 ${raw.glow}66`
+                    : '';
+                }
+              }
+
+              const nextOpacity = typeof raw.opacity === 'number' ? String(raw.opacity) : '';
+              if ((el.dataset.vdomOpacity || '') !== nextOpacity) {
+                el.dataset.vdomOpacity = nextOpacity;
+                if (nextOpacity) {
+                  const opNum = Number(nextOpacity);
+                  el.style.opacity = nextOpacity;
+                  el.style.pointerEvents = opNum <= 0.01 ? 'none' : '';
+                  if (isMobile) el.style.display = opNum <= 0.01 ? 'none' : '';
+                } else {
+                  el.style.opacity = '';
+                  el.style.pointerEvents = '';
+                  if (isMobile) el.style.display = '';
+                }
               }
             }
           } else if (action === 'xformReset') {
             clearClientXforms(clientID);
           } else if (action === 'stageFx') {
-            const root = osRootRef.current;
-            if (root) {
+            const stageEl = osDesktopRef.current || osRootRef.current;
+            if (stageEl) {
               if (msg.reset || window.innerWidth < 768) {
-                root.style.transform = '';
-                root.style.filter = '';
-                root.style.willChange = '';
+                if (stageEl.dataset.vdomStageTf) {
+                  stageEl.style.transform = '';
+                  delete stageEl.dataset.vdomStageTf;
+                }
+                if (stageEl.dataset.vdomStageFilter) {
+                  stageEl.style.filter = '';
+                  delete stageEl.dataset.vdomStageFilter;
+                }
+                stageEl.style.willChange = '';
               } else {
                 const dx = typeof msg.dx === 'number' ? msg.dx : 0;
                 const dy = typeof msg.dy === 'number' ? msg.dy : 0;
                 const rot = typeof msg.rot === 'number' ? msg.rot : 0;
                 const scale = typeof msg.scale === 'number' ? msg.scale : 1;
-                root.style.transform =
+                const nextTf =
                   dx !== 0 || dy !== 0 || rot !== 0 || scale !== 1
                     ? `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`
                     : '';
+                if ((stageEl.dataset.vdomStageTf || '') !== nextTf) {
+                  stageEl.dataset.vdomStageTf = nextTf;
+                  stageEl.style.transform = nextTf;
+                  stageEl.style.willChange = nextTf ? 'transform' : '';
+                }
                 const filters: string[] = [];
                 if (typeof msg.invert === 'number' && msg.invert > 0) filters.push(`invert(${msg.invert})`);
                 if (typeof msg.hue === 'number' && msg.hue !== 0) filters.push(`hue-rotate(${msg.hue.toFixed(0)}deg)`);
                 if (typeof msg.contrast === 'number' && msg.contrast !== 1) filters.push(`contrast(${msg.contrast.toFixed(2)})`);
                 if (typeof msg.saturate === 'number' && msg.saturate !== 1) filters.push(`saturate(${msg.saturate.toFixed(2)})`);
-                root.style.filter = filters.length > 0 ? filters.join(' ') : '';
-                root.style.willChange = 'transform, filter';
+                const nextFilter = filters.length > 0 ? filters.join(' ') : '';
+                if ((stageEl.dataset.vdomStageFilter || '') !== nextFilter) {
+                  stageEl.dataset.vdomStageFilter = nextFilter;
+                  stageEl.style.filter = nextFilter;
+                }
               }
             }
           }
@@ -1641,7 +1679,7 @@ export function App() {
     <div ref={osRootRef} className={`os-root ${shader.wannacry ? 'os-wannacry-active' : ''}`}>
       <ShaderCanvas params={shader} onCompileStatus={setShaderErr} />
 
-      <main className="os-desktop" aria-label="catmod.ing desktop">
+      <main ref={osDesktopRef} className="os-desktop" aria-label="catmod.ing desktop">
         {windows
           .filter((w) => w.open && !w.minimized)
           .map((w) => (

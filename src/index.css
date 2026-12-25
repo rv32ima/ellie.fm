@@ -77,6 +77,7 @@ a:hover {
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  contain: layout style;
 }
 
 .os-window-active {

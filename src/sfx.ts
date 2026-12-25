@@ -280,6 +280,7 @@ interface MediaPlayerState {
   analyser: AnalyserNode | null;
   bins: Uint8Array<ArrayBuffer>;
   timer: number;
+  stopRaf: () => void;
   onTelemetry: (t: VDOMMediaTelemetry) => void;
 }
 
@@ -364,15 +365,41 @@ export function playVDOMMedia(
     });
   };
 
+  let rafId = 0;
+  let stopped = false;
+  let lastEmit = 0;
+  const tick = (now: number) => {
+    if (stopped) return;
+    rafId = requestAnimationFrame(tick);
+    const minInterval = window.innerWidth < 768 ? 30 : 15;
+    if (!el.paused && !el.ended && now - lastEmit >= minInterval) {
+      lastEmit = now;
+      emit(false);
+    }
+  };
+  rafId = requestAnimationFrame(tick);
+
+  // Backup low-rate timer so backgrounded tabs still advance audio telemetry
   const timer = window.setInterval(() => {
-    if (!el.paused && !el.ended) emit(false);
-  }, 33);
+    if (!stopped && document.hidden && !el.paused && !el.ended) emit(false);
+  }, 120);
 
   el.addEventListener('ended', () => {
     emit(true);
   });
 
-  vdomMediaPlayers.set(clientId, { el, src, analyser, bins, timer, onTelemetry });
+  vdomMediaPlayers.set(clientId, {
+    el,
+    src,
+    analyser,
+    bins,
+    timer,
+    stopRaf: () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+    },
+    onTelemetry,
+  });
   el.play().catch(() => {
     emit(false);
   });
@@ -397,6 +424,7 @@ export function stopVDOMMedia(clientId: number) {
   const st = vdomMediaPlayers.get(clientId);
   if (!st) return;
   vdomMediaPlayers.delete(clientId);
+  st.stopRaf();
   window.clearInterval(st.timer);
   try {
     st.el.pause();
