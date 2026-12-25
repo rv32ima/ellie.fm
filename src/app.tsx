@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { AnimatedBadge, Badge, BigAnimatedBadge, BigBadge } from './badge';
 import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
+import { PortfolioWindow } from './PortfolioWindow';
 import { ShaderCanvas, SHADER_PRESETS, type ShaderParams } from './ShaderCanvas';
 import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
@@ -239,6 +240,16 @@ export function App() {
         y: 44,
         width: Math.min(820, w - 32),
         z: 13,
+        open: false,
+        minimized: false,
+      },
+      {
+        id: 'projects',
+        title: 'projects.txt',
+        x: Math.max(24, Math.floor((w - Math.min(680, w - 32)) / 2)),
+        y: 52,
+        width: Math.min(680, w - 32),
+        z: 14,
         open: false,
         minimized: false,
       },
@@ -1416,6 +1427,16 @@ export function App() {
               className="chip-btn"
               onClick={() => {
                 playClick();
+                focusWin('projects');
+              }}
+            >
+              projects
+            </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => {
+                playClick();
                 focusWin('shader');
               }}
             >
@@ -1450,6 +1471,18 @@ export function App() {
           <div className="section">
             <div className="section-title">── [ links ]</div>
             <div className="section-body">
+              <div className="entry">
+                <a
+                  href="#projects"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    playClick();
+                    focusWin('projects');
+                  }}
+                >
+                  projects &amp; systems portfolio
+                </a>
+              </div>
               <div className="entry">
                 <a
                   href="/pay_transparency.html"
@@ -1572,6 +1605,17 @@ export function App() {
 
     if (w.id === 'pay') {
       return <PayTransparency embedded />;
+    }
+
+    if (w.id === 'projects') {
+      return (
+        <PortfolioWindow
+          onOpenPay={() => {
+            playClick();
+            focusWin('pay');
+          }}
+        />
+      );
     }
 
     if (w.id === 'winamp') {

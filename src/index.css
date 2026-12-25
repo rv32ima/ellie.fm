@@ -1148,6 +1148,10 @@ a:hover {
     box-sizing: border-box;
   }
 
+  .proj-root {
+    max-height: none;
+  }
+
   .os-taskbar {
     height: calc(38px + env(safe-area-inset-bottom, 0px));
     padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -1367,6 +1371,93 @@ main.pay-page {
 
 .vfs-kv code {
   color: #5bcefa;
+}
+
+/* Portfolio / projects window */
+.proj-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 68vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2c2c38 transparent;
+  padding-right: 2px;
+}
+
+.proj-intro {
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: #c8cbe0;
+  margin-bottom: 2px;
+}
+
+.proj-inline-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.proj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proj-card {
+  border: 1px solid var(--border);
+  background: rgba(12, 12, 18, 0.72);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.proj-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.proj-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.proj-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f4f5fa;
+}
+
+.proj-metric {
+  font-size: 0.67rem;
+  padding: 1px 6px;
+  border: 1px solid rgba(80, 250, 123, 0.45);
+  background: rgba(80, 250, 123, 0.08);
+  color: #50fa7b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.proj-stack {
+  font-size: 0.68rem;
+  color: #5bcefa;
+}
+
+.proj-summary {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #d6d8e6;
 }
 
 .vfs-trace {
