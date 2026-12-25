@@ -344,6 +344,7 @@ export function TerminalWindow({
               <span className="term-cursor" aria-hidden="true" />
             </div>
             <div className="term-splash-dim">virtiofs /dom · /dev/dom0 · ~10 mb (media lazy-loaded)</div>
+            <div className="term-splash-dim">run doom, badapple, or edit this page live via /dom</div>
           </div>
           <div className="launcher-row">
             <button type="button" className="chip-btn chip-primary" onClick={onBoot}>
