@@ -1051,6 +1051,71 @@ a:hover {
 
   .fm-stage {
     aspect-ratio: 16 / 9;
+    max-height: 28vh;
+  }
+
+  .fm-bar {
+    gap: 3px !important;
+    padding: 4px 6px !important;
+  }
+
+  .fm-btn {
+    padding: 2px 5px !important;
+    font-size: 0.64rem !important;
+  }
+
+  /* Keep fmo windows compact, ordered, and visible inside mobile viewports */
+  .os-window[id$=":fmo-stage"] {
+    order: -10;
+  }
+
+  .os-window[id$=":fmo-dmesg"] {
+    order: -6;
+  }
+
+  .os-window[id$=":fmo-wcry"] {
+    order: -5;
+  }
+
+  .os-window[id$=":fmo-irc"] {
+    order: -4;
+  }
+
+  .os-window[id$=":fmo-heart"] {
+    order: -3;
+  }
+
+  .os-window[id$=":fmo-heart"] canvas {
+    max-height: 112px;
+    width: auto !important;
+    margin: 0 auto;
+  }
+
+  .os-window[id$=":fmo-cups"] {
+    order: -2;
+  }
+
+  .os-window[id$=":fmo-id"] {
+    order: -8;
+  }
+
+  .os-window[id$=":fmo-silence"],
+  .os-window[id$=":fmo-end"] {
+    margin: 26vh auto 0;
+  }
+
+  .os-window[id*=":fmo-pop-"] {
+    display: none !important;
+  }
+
+  .wc-r {
+    padding: 5px !important;
+    gap: 4px !important;
+    font-size: 0.62rem !important;
+  }
+
+  .wc-lk {
+    display: none !important;
   }
 
   .wc-grid,
@@ -1061,7 +1126,7 @@ a:hover {
   .kiwi-root,
   .ki-r {
     grid-template-columns: 1fr !important;
-    height: 220px !important;
+    height: 155px !important;
   }
 
   .kiwi-sidebar,
@@ -1071,8 +1136,16 @@ a:hover {
   }
 
   .dm-r {
-    height: 230px !important;
-    font-size: 0.62rem !important;
+    height: 185px !important;
+    font-size: 0.60rem !important;
+  }
+
+  .vdom-overlay-item {
+    left: 0 !important;
+    top: 8px !important;
+    width: 100vw !important;
+    padding: 0 8px;
+    box-sizing: border-box;
   }
 
   .os-taskbar {
