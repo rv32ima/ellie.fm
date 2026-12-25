@@ -692,6 +692,7 @@ export function App() {
           const y = typeof msg.y === 'number' ? msg.y : undefined;
           const flush = Boolean(msg.flush);
           const frameless = Boolean(msg.frameless);
+          const focus = Boolean(msg.focus);
           const variant = (typeof msg.variant === 'string' && ['default', 'alert', 'winamp'].includes(msg.variant)
             ? msg.variant
             : 'default') as WindowVariant;
@@ -757,6 +758,7 @@ export function App() {
                         frameless,
                         variant,
                         frameStyle: frameStyle ?? w.frameStyle,
+                        z: focus ? ++nextZRef.current : w.z,
                         open: true,
                         minimized: false,
                       }
