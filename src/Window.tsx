@@ -24,6 +24,7 @@ export interface WindowProps {
   zIndex: number;
   active?: boolean;
   flush?: boolean;
+  frameless?: boolean;
   variant?: WindowVariant;
   frameStyle?: WindowFrameStyle;
   onFocus: (id: string) => void;
@@ -47,6 +48,7 @@ export function Window({
   zIndex,
   active,
   flush,
+  frameless,
   variant = 'default',
   frameStyle,
   onFocus,
@@ -93,7 +95,7 @@ export function Window({
     <section
       ref={sectionRef}
       id={`win-${id}`}
-      className={`os-window os-window-${variant} ${active ? 'os-window-active' : ''} ${resizable ? 'os-window-resizable' : ''}`}
+      className={`os-window os-window-${variant} ${active ? 'os-window-active' : ''} ${resizable ? 'os-window-resizable' : ''} ${frameless ? 'os-window-frameless' : ''}`}
       role="region"
       aria-label={title}
       style={{
@@ -105,47 +107,57 @@ export function Window({
         ...(frameStyle?.borderColor ? { borderColor: frameStyle.borderColor } : {}),
         ...(frameStyle?.background ? { background: frameStyle.background } : {}),
       }}
-      onPointerDown={() => onFocus(id)}
+      onPointerDown={(e) => {
+        onFocus(id);
+        if (frameless && window.innerWidth >= 768) {
+          const target = e.target as HTMLElement;
+          if (!target.closest('button') && target.closest('.os-drag')) {
+            dragRef.current = { ox: e.clientX - x, oy: e.clientY - y };
+          }
+        }
+      }}
     >
-      <header
-        className="os-titlebar"
-        style={{
-          ...(frameStyle?.headerBg ? { background: frameStyle.headerBg } : {}),
-          ...(frameStyle?.headerBorder ? { borderBottomColor: frameStyle.headerBorder } : {}),
-          ...(frameStyle?.headerColor ? { color: frameStyle.headerColor } : {}),
-        }}
-        onPointerDown={(e) => {
-          if (window.innerWidth < 768) return;
-          if ((e.target as HTMLElement).closest('button')) return;
-          onFocus(id);
-          dragRef.current = { ox: e.clientX - x, oy: e.clientY - y };
-        }}
-      >
-        <span className="os-title-text">{title}</span>
-        <div className="os-title-btns">
-          {onMinimize && (
-            <button
-              type="button"
-              className="os-btn"
-              aria-label={`Minimize ${title}`}
-              onClick={() => onMinimize(id)}
-            >
-              _
-            </button>
-          )}
-          {onClose && (
-            <button
-              type="button"
-              className="os-btn os-btn-close"
-              aria-label={`Close ${title}`}
-              onClick={() => onClose(id)}
-            >
-              x
-            </button>
-          )}
-        </div>
-      </header>
-      <div className={`os-window-body ${flush ? 'os-window-body-flush' : ''}`}>{children}</div>
+      {!frameless && (
+        <header
+          className="os-titlebar"
+          style={{
+            ...(frameStyle?.headerBg ? { background: frameStyle.headerBg } : {}),
+            ...(frameStyle?.headerBorder ? { borderBottomColor: frameStyle.headerBorder } : {}),
+            ...(frameStyle?.headerColor ? { color: frameStyle.headerColor } : {}),
+          }}
+          onPointerDown={(e) => {
+            if (window.innerWidth < 768) return;
+            if ((e.target as HTMLElement).closest('button')) return;
+            onFocus(id);
+            dragRef.current = { ox: e.clientX - x, oy: e.clientY - y };
+          }}
+        >
+          <span className="os-title-text">{title}</span>
+          <div className="os-title-btns">
+            {onMinimize && (
+              <button
+                type="button"
+                className="os-btn"
+                aria-label={`Minimize ${title}`}
+                onClick={() => onMinimize(id)}
+              >
+                _
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                className="os-btn os-btn-close"
+                aria-label={`Close ${title}`}
+                onClick={() => onClose(id)}
+              >
+                x
+              </button>
+            )}
+          </div>
+        </header>
+      )}
+      <div className={`os-window-body ${flush || frameless ? 'os-window-body-flush' : ''}`}>{children}</div>
       {resizable && onResize && (
         <div
           className="os-resize-grip"

@@ -36,6 +36,7 @@ export interface VDOMSurface {
   minWidth?: number;
   minHeight?: number;
   flush?: boolean;
+  frameless?: boolean;
   variant?: WindowVariant;
   frameStyle?: WindowFrameStyle;
   persist: boolean;

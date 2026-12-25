@@ -71,6 +71,7 @@ interface WinState {
   open: boolean;
   minimized: boolean;
   flush?: boolean;
+  frameless?: boolean;
   variant?: WindowVariant;
   frameStyle?: WindowFrameStyle;
   dynamicBody?: string;
@@ -690,6 +691,7 @@ export function App() {
           const x = typeof msg.x === 'number' ? msg.x : undefined;
           const y = typeof msg.y === 'number' ? msg.y : undefined;
           const flush = Boolean(msg.flush);
+          const frameless = Boolean(msg.frameless);
           const variant = (typeof msg.variant === 'string' && ['default', 'alert', 'winamp'].includes(msg.variant)
             ? msg.variant
             : 'default') as WindowVariant;
@@ -724,6 +726,7 @@ export function App() {
             minWidth,
             minHeight,
             flush,
+            frameless,
             variant,
             frameStyle,
             persist,
@@ -751,6 +754,7 @@ export function App() {
                         x: x ?? w.x,
                         y: y ?? w.y,
                         flush,
+                        frameless,
                         variant,
                         frameStyle: frameStyle ?? w.frameStyle,
                         open: true,
@@ -781,6 +785,7 @@ export function App() {
                   open: true,
                   minimized: false,
                   flush,
+                  frameless,
                   variant,
                   frameStyle,
                   vdomSurfaceId: surfId,
@@ -1704,6 +1709,7 @@ export function App() {
               zIndex={w.z}
               active={activeWinId === w.id}
               flush={w.flush || w.id === 'terminal' || w.id === 'winamp'}
+              frameless={w.frameless}
               variant={w.variant}
               frameStyle={w.frameStyle}
               onFocus={focusWin}
