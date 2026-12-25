@@ -61,11 +61,11 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
   },
   {
     name: '/dev/hack core infrastructure',
-    stack: 'k8s · fluxcd · rook-ceph · cnpg · terranix',
+    stack: 'k8s · fluxcd · rook-ceph · cnpg · terranix · go',
     metric: 'ex-maintainer · seattle',
     href: 'https://devhack.net',
     summary:
-      'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: rolled out FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, step-ca PKI, revived VictoriaMetrics monitoring, and declarative Terranix/OpenTofu RouterOS config.',
+      'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: rolled out FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, step-ca PKI, revived VictoriaMetrics monitoring, declarative Terranix/OpenTofu RouterOS config, and a Go Firefox Marionette kiosk daemon (rotating Grafana dashboards, quote-speaking Browser Ponies, and a live JS /eval endpoint) on a flake-managed NixOS + Sway hub kiosk.',
   },
   {
     name: 'dma.space infrastructure',
