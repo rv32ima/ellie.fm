@@ -1132,8 +1132,13 @@ a:hover {
 
   .kiwi-sidebar,
   .kiwi-users,
-  .ki-sb {
+  .ki-sb,
+  .gm-sb {
     display: none !important;
+  }
+
+  .gm-body {
+    grid-template-columns: minmax(0, 1fr) !important;
   }
 
   .dm-r {
