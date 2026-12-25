@@ -60,6 +60,22 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
       'got fed up with being a customer of an ISP, so i built one: an experimental autonomous system for trans people, colocated at KOMO Plaza in Seattle. announces an IPv4 /24 and IPv6 /48 via BIRD over redundant transit (RFC 5549 next hops, Routinator RPKI), running NixOS fleet-wide including a Mellanox Spectrum switch-router on a custom kernel, pull-based Hydra deploys, iPXE netboot, step-ca, and OpenBao.',
   },
   {
+    name: 'go-riscv & catmod.ing',
+    stack: 'go · rv64gc · wasm · c',
+    metric: '~50 mips jit',
+    href: 'https://github.com/rv32ima/go-riscv',
+    summary:
+      'RV64GC Linux 6.18 emulator compiled to WebAssembly with a dynamic RV64-to-WASM basic-block JIT, virtio-fs (/dom), virtio-net (in-browser Tailscale node), and a custom virtio-dom (/dev/dom0) protocol driving Preact VDOM, binary framebuffers, WebGL2 shaders, and WebAudio directly from guest C binaries.',
+  },
+  {
+    name: 'nocturne',
+    stack: 'rust · embedded linux · uart / hdlc · i2c · nix',
+    metric: '4.3 mb static · 1-3 mb rss',
+    href: 'https://github.com/rv32ima/nocturne',
+    summary:
+      'offline-first Rust daemon and pitch-black OLED bedside web UI for jailbroken Eight Sleep Pod 4 hubs, replacing the stock cloud stack with a single static aarch64-musl binary. speaks directly to the Frozen and Sensor MCUs over UART (HDLC + CRC16-CCITT, 6-zone FDC1004 capacitance presence, piezo BCG heart rate & HRV, haptic wake alarms) and I2C (PCAL6416A watchdog recovery, hub LEDs), with Home Assistant MQTT auto-discovery.',
+  },
+  {
     name: '/dev/hack core infrastructure',
     stack: 'k8s · fluxcd · rook-ceph · cnpg · terranix · go',
     metric: 'ex-maintainer · seattle',
@@ -74,14 +90,6 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
     href: 'https://dma.space',
     summary:
       'former infrastructure maintainer for dma.space: built a declarative NixOS MicroVM platform centered on a 128-core / 128GB RAM Ampere Altra ARM64 host serving the majority of the space, with 32-VF SR-IOV NIC passthrough (VLAN tagging, static MACs, spoof checking), automatic per-VM ZFS dataset provisioning, host-shared systemd journals, Lanzaboote Secure Boot + comin GitOps (including patching Lanzaboote for comin interop), systemd-initrd SSH LUKS unlock, and SOPS secrets.',
-  },
-  {
-    name: 'go-riscv & catmod.ing',
-    stack: 'go · rv64gc · wasm · c',
-    metric: '~50 mips jit',
-    href: 'https://github.com/rv32ima/go-riscv',
-    summary:
-      'RV64GC Linux 6.18 emulator compiled to WebAssembly with a dynamic RV64-to-WASM basic-block JIT, virtio-fs (/dom), virtio-net (in-browser Tailscale node), and a custom virtio-dom (/dev/dom0) protocol driving Preact VDOM, binary framebuffers, WebGL2 shaders, and WebAudio directly from guest C binaries.',
   },
   {
     name: 'vex-v5-research',
