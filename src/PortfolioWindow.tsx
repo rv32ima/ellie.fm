@@ -8,11 +8,11 @@ interface ProjectItem {
 
 const WORK_PROJECTS: ProjectItem[] = [
   {
-    name: 'distributed sharded rtb ad bidder',
+    name: 'distributed cellular rtb ad bidder',
     stack: 'rust (pingora) · zig · linux',
-    metric: 'lead architect',
+    metric: '64 cells · ~100k qps/cell',
     summary:
-      'leading the rearchitecture of a high-frequency, low-latency real-time bidding stack into a sharded data plane: a Pingora (Rust) router fronting a custom Zig load balancer and Zig RTB ad bidder built for tight auction latency budgets.',
+      'leading the rearchitecture of a high-frequency, low-latency real-time bidding stack into a cellular sharded data plane: a Pingora (Rust) router fronting a custom Zig load balancer and Zig RTB ad bidder. designed for ~100k QPS per cell across up to 64 cells (~6.4M QPS ceiling), vs a ~100k QPS ceiling on the legacy stack.',
   },
   {
     name: 'geneve traffic mirroring & replay daemon',
