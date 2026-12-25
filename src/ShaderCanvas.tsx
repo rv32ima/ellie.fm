@@ -524,8 +524,8 @@ void drawTower(
 }
 
 void main() {
-  // Crisp virtual pixel grid (~270p vertical) so skyline, rain, and Bayer 4x4 lock together cleanly
-  float pxSize = max(2.0, floor(min(u_res.x, u_res.y) / 270.0));
+  // Crisp virtual pixel grid (~260-270p on desktop; 1px on already-half-scale mobile canvas)
+  float pxSize = max(1.0, floor(min(u_res.x, u_res.y) / 260.0));
   vec2 vres = max(floor(u_res / pxSize), vec2(1.0));
   vec2 pix = floor(gl_FragCoord.xy / pxSize);
   vec2 uv = (pix + 0.5) / vres;
@@ -544,8 +544,13 @@ void main() {
     uv.x += trig * (hash21(vec2(band, floor(t * 23.0))) - 0.5) * 0.04 * gAmt;
   }
 
-  float sx = (uv.x - 0.5) * aspect;
-  float sy = uv.y;
+  // Responsive framing: identical on desktop (aspect >= 1.30); on narrow/portrait phones,
+  // uniformly zoom out (preserving true 1:1 proportions!) & pan toward Space Needle + Downtown
+  float narrow = smoothstep(1.30, 0.50, aspect);
+  float zoom   = mix(1.0, 1.50, narrow);
+  float panX   = mix(0.0, -0.34, narrow);
+  float sx = (uv.x - 0.5) * aspect * zoom + panX;
+  float sy = uv.y * zoom;
   vec2 m = (u_mouse - 0.5) * 2.0;
 
   // Unified gentle camera pan (all same sign; smooth true-distance depth parallax)
