@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { getActiveAudioLevel } from './sfx';
+import { sampleCpuTelemetry } from './cpuTelemetry';
 
 export interface ShaderParams {
-  preset: 'kitty' | 'acid' | 'crt' | 'calm';
+  preset: 'kitty' | 'rv64' | 'acid' | 'crt' | 'calm';
   glitch: number;
   warp: number;
   scanlines: number;
@@ -25,6 +26,13 @@ uniform float u_scanlines;
 uniform float u_speed;
 uniform float u_hue;
 uniform float u_wannacry;
+uniform sampler2D u_cpu;
+uniform float u_cpu_on;
+uniform float u_cpu_mips;
+uniform float u_cpu_priv;
+uniform float u_cpu_busy;
+uniform float u_cpu_pc;
+uniform float u_cpu_jit;
 
 out vec4 fragColor;
 
@@ -148,7 +156,15 @@ void main() {
   vec3 slate   = vec3(0.46,  0.48,  0.56);
   vec3 pink    = vec3(0.961, 0.663, 0.722); // #F5A9B8
   vec3 cyan    = vec3(0.357, 0.808, 0.980); // #5BCEFA
+  vec3 gold    = vec3(1.000, 0.785, 0.360); // OpenSBI M-mode
   vec3 red     = vec3(0.96,  0.14,  0.26);
+
+  // Live privilege palette when RV64GC core is running: U=pink, S=cyan, M=gold
+  vec3 privCol = (u_cpu_priv < 0.5)
+    ? mix(pink, cyan, u_cpu_priv * 2.0)
+    : mix(cyan, gold, (u_cpu_priv - 0.5) * 2.0);
+  float cpuLive = u_cpu_on;
+  float cpuAct = cpuLive * (0.28 + 0.72 * u_cpu_busy);
 
   // Matte SGI workstation backdrop with quiet blueprint crosshairs
   vec3 col = mix(bgMid, bgDark, clamp(length(p) * 0.95 + uv.y * 0.25, 0.0, 1.0));
@@ -162,11 +178,37 @@ void main() {
   float crossMark = max(crossH, crossV);
   float mDist = length((gIdx + 0.5) / 4.5 - m);
   float crossHi = exp(-mDist * 3.2);
-  col += mix(vec3(0.11, 0.12, 0.17), pink * 0.35, crossHi) * crossMark * 0.65;
+  vec3 gridHiCol = mix(pink * 0.35, privCol * (0.45 + 0.45 * u_cpu_mips), cpuLive * 0.75);
+  col += mix(vec3(0.11, 0.12, 0.17) + privCol * cpuAct * 0.05, gridHiCol, crossHi) * crossMark * 0.68;
 
   // Faint diagonal drafting hairline through center
   float diag = smoothstep(pxW * 0.45, 0.0, abs(p.x * 0.55 - p.y));
-  col += vec3(0.05, 0.055, 0.08) * diag * 0.35;
+  col += (vec3(0.05, 0.055, 0.08) + privCol * cpuAct * 0.04) * diag * 0.35;
+
+  // Live 32-register radial halo (x0..x31) + JIT compile ring when RV64GC Linux is running!
+  if (cpuLive > 0.01) {
+    float rad = length(p - vec2(0.0, 0.02));
+    float ang = atan(p.y - 0.02, p.x);
+    float normAng = fract((ang + 3.14159265) / 6.2831853 + u_cpu_pc * 0.04);
+    float regIdx = floor(normAng * 32.0);
+    float regFrac = fract(normAng * 32.0);
+    vec4 reg = texture(u_cpu, vec2((regIdx + 0.5) / 32.0, 0.25));
+    float tickGap = step(0.16, regFrac) * step(regFrac, 0.84);
+    float rIn = 0.415;
+    float rOut = rIn + 0.016 + reg.b * 0.042 + reg.a * 0.075;
+    float tick = step(rIn, rad) * step(rad, rOut) * tickGap;
+    float baseRing = exp(-abs(rad - rIn) * 170.0) * (0.28 + 0.42 * u_cpu_busy);
+    vec3 tickCol = mix(privCol * 0.55, mix(privCol, vec3(1.0), 0.55), reg.a);
+    col += tickCol * tick * (0.30 + 0.62 * reg.a) * cpuLive;
+    col += privCol * baseRing * 0.45 * cpuLive;
+
+    // Subtle expanding ring on WASM2WASM JIT block compilation bursts
+    if (u_cpu_jit > 0.02) {
+      float jitR = 0.42 + (1.0 - u_cpu_jit) * 0.38;
+      float jitRing = exp(-abs(rad - jitR) * 85.0) * u_cpu_jit;
+      col += mix(privCol, vec3(1.0), 0.35) * jitRing * 0.55 * cpuLive;
+    }
+  }
 
   // Slow-tumbling SGI wireframe octahedron framing the origami cat
   vec3 ro = vec3(0.0, 0.06, 2.75);
@@ -198,7 +240,8 @@ void main() {
   }
   float wirePx = 1.0 / vRes.y;
   float wire = 1.0 - smoothstep(wirePx * 0.4, wirePx * 1.35, wireD);
-  col = mix(col, mix(cyan, pink, 0.45) * 0.52, wire * 0.72);
+  vec3 cageCol = mix(mix(cyan, pink, 0.45) * 0.52, privCol * (0.58 + 0.38 * u_cpu_mips), cpuLive * 0.72);
+  col = mix(col, cageCol, wire * (0.72 + 0.18 * cpuAct));
 
   // Camera ray for the faceted low-poly origami tabby cat
   vec3 rd = normalize(vec3(p, -fov));
@@ -319,8 +362,110 @@ void main() {
 }
 `;
 
-export const SHADER_PRESETS: Record<'kitty' | 'acid' | 'crt' | 'calm', string> = {
+export const RV64_FRAG = `#version 300 es
+precision highp float;
+
+uniform vec2 u_res;
+uniform float u_time;
+uniform vec2 u_mouse;
+uniform float u_glitch;
+uniform float u_scanlines;
+uniform float u_hue;
+uniform float u_wannacry;
+uniform sampler2D u_cpu;
+uniform float u_cpu_on;
+uniform float u_cpu_mips;
+uniform float u_cpu_priv;
+uniform float u_cpu_busy;
+uniform float u_cpu_pc;
+uniform float u_cpu_jit;
+
+out vec4 fragColor;
+
+vec3 privColor(float pr) {
+  vec3 pink = vec3(0.961, 0.663, 0.722); // U-mode userspace
+  vec3 cyan = vec3(0.357, 0.808, 0.980); // S-mode Linux kernel
+  vec3 gold = vec3(1.000, 0.785, 0.360); // M-mode OpenSBI
+  return (pr < 0.5) ? mix(pink, cyan, pr * 2.0) : mix(cyan, gold, (pr - 0.5) * 2.0);
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec3 pCol = privColor(u_cpu_priv);
+
+  // Dark logic-analyzer obsidian grid
+  vec3 col = vec3(0.030, 0.032, 0.044);
+  float gx = smoothstep(0.985, 1.0, fract(uv.x * 32.0));
+  float gy = smoothstep(0.982, 1.0, fract(uv.y * 16.0));
+  col += vec3(0.045, 0.050, 0.072) * (gx + gy);
+
+  // 1. UPPER BAND (y 0.64..0.90): Live 32-sample scrolling MIPS + Privilege oscilloscope
+  if (uv.y >= 0.64 && uv.y <= 0.90) {
+    float ly = (uv.y - 0.64) / 0.26;
+    float hx = floor(uv.x * 32.0);
+    vec4 hs = texture(u_cpu, vec2((hx + 0.5) / 32.0, 0.75));
+    vec3 hc = privColor(hs.g);
+    float sig = mix(0.12 + 0.05 * sin(uv.x * 16.0 - u_time * 1.4), 0.08 + hs.r * 0.84, u_cpu_on);
+    float fill = step(ly, sig) * (0.14 + 0.22 * (ly / max(sig, 0.01)));
+    float trace = exp(-abs(ly - sig) * 42.0);
+    float jitSpike = hs.a * step(0.15, fract(uv.x * 32.0)) * step(fract(uv.x * 32.0), 0.85);
+    col += hc * fill;
+    col += mix(hc, vec3(1.0), 0.35) * trace * (0.55 + 0.45 * u_cpu_on);
+    col += vec3(1.0, 0.92, 0.96) * jitSpike * 0.28 * u_cpu_on;
+  }
+
+  // 2. MIDDLE BAND (y 0.24..0.58): Live 32x8 RV64GC Register Die Matrix (x0..x31)
+  if (uv.y >= 0.24 && uv.y <= 0.58) {
+    float ly = (uv.y - 0.24) / 0.34;
+    float colIdx = floor(uv.x * 32.0);
+    float cellX = fract(uv.x * 32.0);
+    float rowIdx = floor(ly * 8.0);
+    float cellY = fract(ly * 8.0);
+    float pad = step(0.14, cellX) * step(cellX, 0.86) * step(0.16, cellY) * step(cellY, 0.84);
+
+    vec4 reg = texture(u_cpu, vec2((colIdx + 0.5) / 32.0, 0.25));
+    // Extract individual bits from R (low byte) & G (high entropy)
+    float byteVal = (rowIdx < 4.0) ? floor(reg.r * 255.0 + 0.5) : floor(reg.g * 255.0 + 0.5);
+    float bitShift = mod(rowIdx, 4.0) * 2.0;
+    float bitOn = mod(floor(byteVal / pow(2.0, bitShift)), 2.0);
+
+    float standby = 0.08 + 0.05 * sin(colIdx * 0.45 + rowIdx * 0.7 - u_time * 1.2);
+    float liveBit = bitOn * (0.28 + 0.45 * reg.b) + reg.a * 0.78;
+    float lum = mix(standby, liveBit, u_cpu_on);
+    vec3 cellCol = mix(pCol * 0.65, mix(pCol, vec3(1.0), 0.55), reg.a);
+    col += cellCol * lum * pad;
+    col += vec3(0.06, 0.07, 0.10) * pad * (1.0 - lum * 0.5);
+  }
+
+  // 3. LOWER BAND (y 0.08..0.19): Live PC Address Bus Radar + JIT Compile Shockwave
+  if (uv.y >= 0.08 && uv.y <= 0.19) {
+    float ly = (uv.y - 0.08) / 0.11;
+    float pcPos = mix(0.5 + 0.35 * sin(u_time * 0.5), u_cpu_pc, u_cpu_on);
+    float head = exp(-abs(uv.x - pcPos) * 26.0);
+    float rail = exp(-abs(ly - 0.5) * 22.0);
+    col += pCol * rail * (0.16 + 0.65 * head * (0.35 + 0.65 * u_cpu_busy));
+    col += vec3(1.0) * exp(-abs(uv.x - pcPos) * 140.0) * rail * u_cpu_on;
+    col += mix(pCol, vec3(1.0), 0.5) * u_cpu_jit * 0.32 * rail;
+  }
+
+  // Band divider hairlines
+  float div = exp(-abs(uv.y - 0.64) * 260.0) + exp(-abs(uv.y - 0.58) * 260.0) + exp(-abs(uv.y - 0.24) * 260.0);
+  col += (vec3(0.18, 0.20, 0.28) + pCol * 0.22 * u_cpu_on) * div * 0.7;
+
+  if (u_wannacry > 0.01) {
+    col = mix(col, col * vec3(1.6, 0.22, 0.35) + vec3(0.20, 0.02, 0.05), u_wannacry);
+  }
+
+  float scan = sin(gl_FragCoord.y * 3.14159) * 0.5 + 0.5;
+  col *= (1.0 - u_scanlines * 0.16 * scan);
+  col *= 1.0 - 0.30 * dot(uv - 0.5, uv - 0.5);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+export const SHADER_PRESETS: Record<'kitty' | 'rv64' | 'acid' | 'crt' | 'calm', string> = {
   kitty: DEFAULT_FRAG,
+  rv64: RV64_FRAG,
   acid: `#version 300 es
 precision highp float;
 uniform vec2 u_res;
@@ -444,6 +589,16 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
       gl.STATIC_DRAW
     );
 
+    // 32x2 RGBA8 data texture carrying live RV64GC register + history telemetry (u_cpu)
+    const cpuTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, cpuTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 32, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(32 * 2 * 4));
+
     const onMove = (e: PointerEvent) => {
       mouseRef.current = [
         e.clientX / Math.max(1, window.innerWidth),
@@ -455,8 +610,12 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
     let raf = 0;
     let frameParity = 0;
     const t0 = performance.now();
+    let lastTs = t0;
     const render = () => {
       raf = requestAnimationFrame(render);
+      const now = performance.now();
+      const dtSec = (now - lastTs) / 1000;
+      lastTs = now;
       const p = paramsRef.current;
       const isMobile = window.innerWidth < 768;
       // On mobile, run background WebGL2 shader at 30fps and half scale so the phone SoC
@@ -507,6 +666,19 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
       set1f('u_bass', aud.bass);
       set1f('u_energy', aud.energy);
 
+      const cpu = sampleCpuTelemetry(dtSec);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, cpuTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 32, 2, gl.RGBA, gl.UNSIGNED_BYTE, cpu.tex);
+      const cpuTexLoc = gl.getUniformLocation(prog, 'u_cpu');
+      if (cpuTexLoc) gl.uniform1i(cpuTexLoc, 0);
+      set1f('u_cpu_on', cpu.on);
+      set1f('u_cpu_mips', cpu.mips);
+      set1f('u_cpu_priv', cpu.priv);
+      set1f('u_cpu_busy', cpu.busy);
+      set1f('u_cpu_pc', cpu.pc);
+      set1f('u_cpu_jit', cpu.jit);
+
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
     raf = requestAnimationFrame(render);
@@ -515,6 +687,7 @@ export function ShaderCanvas({ params, onCompileStatus }: Props) {
       cancelAnimationFrame(raf);
       window.removeEventListener('pointermove', onMove);
       if (progRef.current) gl.deleteProgram(progRef.current);
+      if (cpuTex) gl.deleteTexture(cpuTex);
       gl.deleteBuffer(buf);
     };
   }, []);

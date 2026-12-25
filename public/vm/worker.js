@@ -7,6 +7,11 @@ let wakeTimer = null;
 let yieldPending = false;
 let lastStatTime = 0;
 let lastInstret = 0;
+let lastCpuTelTime = 0;
+let lastCpuInstret = 0;
+let lastCpuBlocks = 0;
+let lastCpuFlushes = 0;
+const cpuRegScratch = new Uint8Array(128);
 let pendingDomSync = null;
 let netPort = null;
 
@@ -267,6 +272,38 @@ function maybeEmitStats(now, forceIdle) {
   });
 }
 
+function maybeEmitCpuTel(now, forceIdle) {
+  if (!self.rvCpuSnapshot) return;
+  if (!forceIdle && now - lastCpuTelTime < 33) return;
+  const snap = self.rvCpuSnapshot(cpuRegScratch);
+  if (!snap) return;
+  const dt = lastCpuTelTime > 0 ? (now - lastCpuTelTime) / 1000 : 0.033;
+  const dInsns = Math.max(0, snap.instret - lastCpuInstret);
+  const mips = forceIdle ? 0 : (dt > 0 ? dInsns / dt / 1e6 : 0);
+  const jitDelta =
+    Math.max(0, snap.compiledBlocks - lastCpuBlocks) +
+    Math.max(0, snap.flushes - lastCpuFlushes) * 4;
+  lastCpuTelTime = now;
+  lastCpuInstret = snap.instret;
+  lastCpuBlocks = snap.compiledBlocks;
+  lastCpuFlushes = snap.flushes;
+  const regsCopy = cpuRegScratch.slice();
+  self.postMessage(
+    {
+      type: 'cpu',
+      alive: true,
+      regs: regsCopy,
+      mips,
+      priv: snap.priv,
+      wfi: !!snap.wfi || !!forceIdle,
+      pcLo: snap.pcLo,
+      pcHi: snap.pcHi,
+      jitDelta,
+    },
+    [regsCopy.buffer]
+  );
+}
+
 function scheduleTick(delayMs) {
   if (wakeTimer !== null) {
     clearTimeout(wakeTimer);
@@ -319,6 +356,7 @@ function tick() {
         clearTimeout(wakeTimer);
         wakeTimer = null;
       }
+      self.postMessage({ type: 'cpu', alive: false, mips: 0, priv: 0, wfi: true, pcLo: 0, pcHi: 0, jitDelta: 0 });
       self.postMessage({ type: 'status', state: 'halted' });
       return;
     }
@@ -326,16 +364,21 @@ function tick() {
     if (status === 1) {
       // Guest is in WFI: sleep until the exact CLINT/Sstc timer deadline (0% idle CPU!)
       const sleepMs = self.rvNextWakeupMs ? self.rvNextWakeupMs() : 50;
+      const now = performance.now();
       if (sleepMs >= 50) {
-        maybeEmitStats(performance.now(), true);
+        maybeEmitStats(now, true);
+        maybeEmitCpuTel(now, true);
       } else {
-        maybeEmitStats(performance.now(), false);
+        maybeEmitStats(now, false);
+        maybeEmitCpuTel(now, false);
       }
       scheduleTick(sleepMs);
       return;
     }
 
-    maybeEmitStats(performance.now(), false);
+    const now = performance.now();
+    maybeEmitStats(now, false);
+    maybeEmitCpuTel(now, false);
     scheduleTick(0);
   } catch (e) {
     booted = false;

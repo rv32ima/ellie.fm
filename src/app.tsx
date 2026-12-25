@@ -21,6 +21,7 @@ import {
   type VMStats,
 } from './TerminalWindow';
 import { VirtioDOMRenderer, type VDOMEventPayload, type VDOMSurface } from './VirtioDOM';
+import { pushCpuTelemetry, resetCpuTelemetry } from './cpuTelemetry';
 import { Window, type WindowFrameStyle, type WindowVariant } from './Window';
 import { dispatchVDOMCanvasPacket } from './vdomCanvas';
 import {
@@ -519,7 +520,7 @@ export function App() {
             }
             break;
           case 'shader_preset':
-            if (['kitty', 'acid', 'crt', 'calm'].includes(msg.preset)) {
+            if (['kitty', 'rv64', 'acid', 'crt', 'calm'].includes(msg.preset)) {
               setShader((s) => ({
                 ...s,
                 preset: msg.preset,
@@ -901,7 +902,7 @@ export function App() {
           } else if (action === 'shader') {
             setShader((s) => {
               const next = { ...s };
-              if (typeof msg.preset === 'string' && ['kitty', 'acid', 'crt', 'calm'].includes(msg.preset)) {
+              if (typeof msg.preset === 'string' && ['kitty', 'rv64', 'acid', 'crt', 'calm'].includes(msg.preset)) {
                 next.preset = msg.preset as ShaderParams['preset'];
                 next.customFrag = null;
                 next.calm = msg.preset === 'calm';
@@ -1106,6 +1107,7 @@ export function App() {
     }
     stopAllVDOMAudio();
     clearClientXforms();
+    resetCpuTelemetry();
     lastConfiguredTSIPRef.current = '';
     serialBufRef.current = '';
     serialSubRef.current?.reset();
@@ -1159,7 +1161,11 @@ export function App() {
             jitEnabled: msg.jitEnabled,
           });
           break;
+        case 'cpu':
+          pushCpuTelemetry(msg);
+          break;
         case 'error':
+          resetCpuTelemetry();
           setVMState('error');
           appendSerial(`\r\n[vm error] ${msg.message}\r\n`);
           break;
@@ -1437,8 +1443,8 @@ export function App() {
               <h1 className="welcome-name">catmod.ing</h1>
               <div className="welcome-sub">kitty · 23 · seattle, wa</div>
               <p className="welcome-bio">
-                senior ml infra engineer (catgirl infrastructure witch). doing nix crimes,
-                low-latency linux, and wiring{' '}
+                senior ml platform engineer at Pinterest / tvScientific. in my spare time i do nix crimes,
+                low-latency linux, and work on wiring{' '}
                 <a href="https://github.com/rv32ima/go-riscv" target="_blank" rel="noreferrer">
                   go-riscv
                 </a>{' '}
