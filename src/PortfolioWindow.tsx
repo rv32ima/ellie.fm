@@ -61,11 +61,11 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
   },
   {
     name: '/dev/hack core infrastructure',
-    stack: 'k8s · fluxcd · rook-ceph · nixos · opentofu',
+    stack: 'k8s · fluxcd · rook-ceph · cnpg · terranix',
     metric: 'ex-maintainer · seattle',
     href: 'https://devhack.net',
     summary:
-      'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: built and operated FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, VictoriaMetrics + Grafana monitoring, Headscale mesh ACLs, OpenBao + step-ca PKI, declarative NixOS nodes (including out-of-band LTE alerting) and Terranix/OpenTofu RouterOS config, Forgejo container CI, and community services like Zulip (OIDC + S3 + Matrix bridge) and Mailman.',
+      'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: rolled out FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, step-ca PKI, revived VictoriaMetrics monitoring, and declarative Terranix/OpenTofu RouterOS config.',
   },
   {
     name: 'go-riscv & catmod.ing',
