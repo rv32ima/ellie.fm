@@ -69,11 +69,11 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
   },
   {
     name: 'dma.space infrastructure',
-    stack: 'nixos · microvm · sr-iov · zfs · lanzaboote',
-    metric: 'ex-maintainer · bare-metal',
+    stack: 'nixos · arm64 · microvm · sr-iov · zfs · lanzaboote',
+    metric: '128-core ampere altra · ex-maintainer',
     href: 'https://dma.space',
     summary:
-      'former infrastructure maintainer for dma.space: built a declarative NixOS MicroVM platform on bare-metal hosts with 32-VF SR-IOV NIC passthrough (VLAN tagging, static MACs, spoof checking), automatic per-VM ZFS dataset provisioning, host-shared systemd journals, Lanzaboote Secure Boot + comin GitOps (including patching Lanzaboote for comin interop), systemd-initrd SSH LUKS unlock, and SOPS secrets.',
+      'former infrastructure maintainer for dma.space: built a declarative NixOS MicroVM platform centered on a 128-core / 128GB RAM Ampere Altra ARM64 host serving the majority of the space, with 32-VF SR-IOV NIC passthrough (VLAN tagging, static MACs, spoof checking), automatic per-VM ZFS dataset provisioning, host-shared systemd journals, Lanzaboote Secure Boot + comin GitOps (including patching Lanzaboote for comin interop), systemd-initrd SSH LUKS unlock, and SOPS secrets.',
   },
   {
     name: 'go-riscv & catmod.ing',
