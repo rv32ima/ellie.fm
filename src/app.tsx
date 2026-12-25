@@ -147,7 +147,7 @@ export function App() {
   const [clockOverride, setClockOverride] = useState<string | null>(null);
 
   const [shader, setShader] = useState<ShaderParams>({
-    preset: 'bios',
+    preset: 'seattle',
     glitch: 0.14,
     warp: 0.35,
     scanlines: 0.45,
@@ -551,8 +551,8 @@ export function App() {
             }
             break;
           case 'shader_preset': {
-            const p = msg.preset === 'kitty' ? 'bios' : msg.preset;
-            if (['bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
+            const p = msg.preset === 'kitty' ? 'seattle' : msg.preset;
+            if (['seattle', 'bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
               setShader((s) => ({
                 ...s,
                 preset: p,
@@ -650,7 +650,7 @@ export function App() {
             setClockOverride(null);
             setShader((s) => ({
               ...s,
-              preset: 'bios',
+              preset: 'seattle',
               customFrag: null,
               glitch: 0.08,
               wannacry: false,
@@ -966,8 +966,8 @@ export function App() {
             setShader((s) => {
               const next = { ...s };
               if (typeof msg.preset === 'string') {
-                const p = msg.preset === 'kitty' ? 'bios' : msg.preset;
-                if (['bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
+                const p = msg.preset === 'kitty' ? 'seattle' : msg.preset;
+                if (['seattle', 'bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
                   next.preset = p as ShaderParams['preset'];
                   next.customFrag = null;
                   next.calm = p === 'calm';
