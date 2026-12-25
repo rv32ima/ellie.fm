@@ -930,7 +930,7 @@ export function App() {
           } else if (action === 'shimeji') {
             sendBuddyCmd(
               (typeof msg.cmd === 'string' ? msg.cmd : 'add') as BuddyCommand['action'],
-              Number(msg.count) || 1
+              typeof msg.count === 'number' && Number.isFinite(msg.count) ? msg.count : 1
             );
           } else if (action === 'xform' && Array.isArray(msg.items)) {
             let touched = xformedWinsRef.current.get(clientID);
