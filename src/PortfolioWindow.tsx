@@ -68,6 +68,14 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
       'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: rolled out FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, step-ca PKI, revived VictoriaMetrics monitoring, and declarative Terranix/OpenTofu RouterOS config.',
   },
   {
+    name: 'dma.space infrastructure',
+    stack: 'nixos · microvm · sr-iov · zfs · lanzaboote',
+    metric: 'ex-maintainer · bare-metal',
+    href: 'https://dma.space',
+    summary:
+      'former infrastructure maintainer for dma.space: built a declarative NixOS MicroVM platform on bare-metal hosts with 32-VF SR-IOV NIC passthrough (VLAN tagging, static MACs, spoof checking), automatic per-VM ZFS dataset provisioning, host-shared systemd journals, Lanzaboote Secure Boot + comin GitOps (including patching Lanzaboote for comin interop), systemd-initrd SSH LUKS unlock, and SOPS secrets.',
+  },
+  {
     name: 'go-riscv & catmod.ing',
     stack: 'go · rv64gc · wasm · c',
     metric: '~50 mips jit',
