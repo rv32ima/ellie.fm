@@ -60,6 +60,14 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
       'got fed up with being a customer of an ISP, so i built one: an experimental autonomous system for trans people, colocated at KOMO Plaza in Seattle. announces an IPv4 /24 and IPv6 /48 via BIRD over redundant transit (RFC 5549 next hops, Routinator RPKI), running NixOS fleet-wide including a Mellanox Spectrum switch-router on a custom kernel, pull-based Hydra deploys, iPXE netboot, step-ca, and OpenBao.',
   },
   {
+    name: '/dev/hack core infrastructure',
+    stack: 'k8s · fluxcd · rook-ceph · nixos · opentofu',
+    metric: 'ex-maintainer · seattle',
+    href: 'https://devhack.net',
+    summary:
+      'former core infrastructure maintainer for /dev/hack, a Seattle hackerspace: built and operated FluxCD GitOps, Rook-Ceph storage, CloudNativePG PostgreSQL migrations, VictoriaMetrics + Grafana monitoring, Headscale mesh ACLs, OpenBao + step-ca PKI, declarative NixOS nodes (including out-of-band LTE alerting) and Terranix/OpenTofu RouterOS config, Forgejo container CI, and community services like Zulip (OIDC + S3 + Matrix bridge) and Mailman.',
+  },
+  {
     name: 'go-riscv & catmod.ing',
     stack: 'go · rv64gc · wasm · c',
     metric: '~50 mips jit',
