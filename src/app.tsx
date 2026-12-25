@@ -4,6 +4,7 @@ import { AnimatedBadge, Badge, BigAnimatedBadge, BigBadge } from './badge';
 import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
 import { PortfolioWindow } from './PortfolioWindow';
+import { GuestbookWindow } from './GuestbookWindow';
 import { ShaderCanvas, SHADER_PRESETS, type ShaderParams } from './ShaderCanvas';
 import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
@@ -252,6 +253,16 @@ export function App() {
         y: 52,
         width: Math.min(680, w - 32),
         z: 14,
+        open: false,
+        minimized: false,
+      },
+      {
+        id: 'guestbook',
+        title: 'guestbook.txt',
+        x: Math.max(24, Math.floor((w - Math.min(540, w - 32)) / 2)),
+        y: 56,
+        width: Math.min(540, w - 32),
+        z: 15,
         open: false,
         minimized: false,
       },
@@ -1489,6 +1500,16 @@ export function App() {
               className="chip-btn"
               onClick={() => {
                 playClick();
+                focusWin('guestbook');
+              }}
+            >
+              guestbook
+            </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => {
+                playClick();
                 focusWin('shader');
               }}
             >
@@ -1533,6 +1554,18 @@ export function App() {
                   }}
                 >
                   projects &amp; systems portfolio
+                </a>
+              </div>
+              <div className="entry">
+                <a
+                  href="#guestbook"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    playClick();
+                    focusWin('guestbook');
+                  }}
+                >
+                  guestbook.txt // leave a note :3
                 </a>
               </div>
               <div className="entry">
@@ -1668,6 +1701,10 @@ export function App() {
           }}
         />
       );
+    }
+
+    if (w.id === 'guestbook') {
+      return <GuestbookWindow />;
     }
 
     if (w.id === 'winamp') {
