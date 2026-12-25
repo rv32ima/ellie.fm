@@ -4,7 +4,7 @@ import { AnimatedBadge, Badge, BigAnimatedBadge, BigBadge } from './badge';
 import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
 import { PortfolioWindow } from './PortfolioWindow';
-import { GuestbookWindow } from './GuestbookWindow';
+import { GuestbookWindow, formatGuestbookText, type GuestbookEntry } from './GuestbookWindow';
 import { ShaderCanvas, SHADER_PRESETS, type ShaderParams } from './ShaderCanvas';
 import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
@@ -273,6 +273,25 @@ export function App() {
 
   const [buddyCount, setBuddyCount] = useState(2);
   const [buddyCmd, setBuddyCmd] = useState<BuddyCommand | null>(null);
+  const [guestbookText, setGuestbookText] = useState('# catmod.ing guestbook.txt (loading...)\n');
+  const [guestbookRev, setGuestbookRev] = useState(0);
+
+  const handleGuestbookEntries = useCallback((entries: GuestbookEntry[]) => {
+    setGuestbookText(formatGuestbookText(entries));
+  }, []);
+
+  const refreshGuestbookForDOM = useCallback(async () => {
+    try {
+      const res = await fetch('/api/guestbook', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { entries?: GuestbookEntry[] };
+      if (Array.isArray(data.entries)) {
+        setGuestbookText(formatGuestbookText(data.entries));
+      }
+    } catch {
+      // ignore offline/dev errors
+    }
+  }, []);
 
   // RV64GC WASM VM state
   const [vmState, setVMState] = useState<VMState>('off');
@@ -636,6 +655,30 @@ export function App() {
               calm: true,
             }));
             break;
+          case 'guestbook_sign': {
+            const gName = typeof msg.name === 'string' ? msg.name.trim() : '';
+            const gMsg = typeof msg.message === 'string' ? msg.message.trim() : '';
+            if (gName && gMsg) {
+              void fetch('/api/guestbook', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: gName, message: gMsg }),
+              })
+                .then(async (res) => {
+                  const data = (await res.json()) as { entries?: GuestbookEntry[] };
+                  if (res.ok && Array.isArray(data.entries)) {
+                    setGuestbookText(formatGuestbookText(data.entries));
+                    setGuestbookRev((r) => r + 1);
+                  } else {
+                    void refreshGuestbookForDOM();
+                  }
+                })
+                .catch(() => {
+                  void refreshGuestbookForDOM();
+                });
+            }
+            break;
+          }
           case 'complete':
             break;
         }
@@ -643,7 +686,7 @@ export function App() {
         // ignore non-JSON noise on ttyS1
       }
     },
-    [sendBuddyCmd, spawnDynamicWindow]
+    [sendBuddyCmd, spawnDynamicWindow, refreshGuestbookForDOM]
   );
 
   const pairNetChannel = useCallback((vmW: Worker | null, tsW: Worker | null) => {
@@ -1356,6 +1399,12 @@ export function App() {
     workerRef.current?.postMessage({ type: 'input', text });
   }, []);
 
+  useEffect(() => {
+    if (vmState === 'loading' || vmState === 'running') {
+      void refreshGuestbookForDOM();
+    }
+  }, [vmState, refreshGuestbookForDOM]);
+
   // Keep live virtiofs /dom mirror synced with browser UI changes (bidirectional!)
   const winSyncSig = windows
     .map((w) => `${w.id}:${w.open ? 1 : 0}:${w.title}:${w.dynamicBody?.length ?? -1}`)
@@ -1365,8 +1414,8 @@ export function App() {
     if (!w || (vmState !== 'running' && vmState !== 'loading' && vmState !== 'paused')) return;
     const payload = {
       title: siteTitle,
-      wannacry: shader.wannacry,
       calm: shader.calm,
+      guestbook: guestbookText,
       accent,
       bg: bgColor,
       shaderPreset: shader.preset,
@@ -1391,6 +1440,7 @@ export function App() {
   }, [
     vmState,
     siteTitle,
+    guestbookText,
     accent,
     bgColor,
     shader.preset,
@@ -1399,7 +1449,6 @@ export function App() {
     shader.scanlines,
     shader.speed,
     shader.hue,
-    shader.wannacry,
     shader.calm,
     shader.customFrag,
     buddyCount,
@@ -1704,7 +1753,12 @@ export function App() {
     }
 
     if (w.id === 'guestbook') {
-      return <GuestbookWindow />;
+      return (
+        <GuestbookWindow
+          refreshKey={guestbookRev}
+          onEntriesChange={handleGuestbookEntries}
+        />
+      );
     }
 
     if (w.id === 'winamp') {

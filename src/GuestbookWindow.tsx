@@ -30,7 +30,29 @@ function shortHost(site: string): string {
   }
 }
 
-export function GuestbookWindow() {
+export function formatGuestbookText(entries: GuestbookEntry[]): string {
+  const header = `# catmod.ing guestbook.txt (${entries.length} entries)\n# sign from linux: echo "name: message" > /dom/guestbook\n\n`;
+  if (entries.length === 0) return `${header}(no entries yet)\n`;
+  return (
+    header +
+    entries
+      .map((e) => {
+        const site = e.site ? ` (${shortHost(e.site)})` : '';
+        const body = e.message.replace(/\n+/g, ' / ');
+        return `[${fmtDate(e.createdAt)}] <${e.name}>${site}: ${body}`;
+      })
+      .join('\n') +
+    '\n'
+  );
+}
+
+export function GuestbookWindow({
+  refreshKey = 0,
+  onEntriesChange,
+}: {
+  refreshKey?: number;
+  onEntriesChange?: (entries: GuestbookEntry[]) => void;
+} = {}) {
   const [entries, setEntries] = useState<GuestbookEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -52,17 +74,18 @@ export function GuestbookWindow() {
         setLoadErr(data.error || `http ${res.status}`);
       } else if (Array.isArray(data.entries)) {
         setEntries(data.entries);
+        onEntriesChange?.(data.entries);
       }
     } catch {
       setLoadErr('could not reach /api/guestbook');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onEntriesChange]);
 
   useEffect(() => {
     void fetchEntries();
-  }, [fetchEntries]);
+  }, [fetchEntries, refreshKey]);
 
   const onSubmit = async (e: Event) => {
     e.preventDefault();
@@ -96,7 +119,10 @@ export function GuestbookWindow() {
       if (!res.ok) {
         setStatus({ kind: 'err', text: data.error || `http ${res.status}` });
       } else {
-        if (Array.isArray(data.entries)) setEntries(data.entries);
+        if (Array.isArray(data.entries)) {
+          setEntries(data.entries);
+          onEntriesChange?.(data.entries);
+        }
         setMessage('');
         setStatus({ kind: 'ok', text: 'signed! thanks for visiting :3' });
       }
