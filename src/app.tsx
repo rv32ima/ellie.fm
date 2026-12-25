@@ -147,7 +147,7 @@ export function App() {
   const [clockOverride, setClockOverride] = useState<string | null>(null);
 
   const [shader, setShader] = useState<ShaderParams>({
-    preset: 'kitty',
+    preset: 'bios',
     glitch: 0.14,
     warp: 0.35,
     scanlines: 0.45,
@@ -550,16 +550,18 @@ export function App() {
               setShader((s) => ({ ...s, calm: false, [msg.key]: msg.val }));
             }
             break;
-          case 'shader_preset':
-            if (['kitty', 'rv64', 'acid', 'crt', 'calm'].includes(msg.preset)) {
+          case 'shader_preset': {
+            const p = msg.preset === 'kitty' ? 'bios' : msg.preset;
+            if (['bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
               setShader((s) => ({
                 ...s,
-                preset: msg.preset,
+                preset: p,
                 customFrag: null,
-                calm: msg.preset === 'calm',
+                calm: p === 'calm',
               }));
             }
             break;
+          }
           case 'shader_frag':
             if (typeof msg.b64 === 'string') {
               const frag = b64ToUtf8(msg.b64);
@@ -648,7 +650,7 @@ export function App() {
             setClockOverride(null);
             setShader((s) => ({
               ...s,
-              preset: 'kitty',
+              preset: 'bios',
               customFrag: null,
               glitch: 0.08,
               wannacry: false,
@@ -963,10 +965,13 @@ export function App() {
           } else if (action === 'shader') {
             setShader((s) => {
               const next = { ...s };
-              if (typeof msg.preset === 'string' && ['kitty', 'rv64', 'acid', 'crt', 'calm'].includes(msg.preset)) {
-                next.preset = msg.preset as ShaderParams['preset'];
-                next.customFrag = null;
-                next.calm = msg.preset === 'calm';
+              if (typeof msg.preset === 'string') {
+                const p = msg.preset === 'kitty' ? 'bios' : msg.preset;
+                if (['bios', 'rv64', 'acid', 'crt', 'calm'].includes(p)) {
+                  next.preset = p as ShaderParams['preset'];
+                  next.customFrag = null;
+                  next.calm = p === 'calm';
+                }
               }
               if ('customFrag' in msg) {
                 next.customFrag = typeof msg.customFrag === 'string' ? msg.customFrag : null;

@@ -35,7 +35,7 @@ export function ShaderEditor({ params, compileErr, onChange }: Props) {
   return (
     <div className="shader-editor">
       <div className="shader-presets">
-        {(['kitty', 'rv64', 'acid', 'crt', 'calm'] as const).map((p) => (
+        {(['bios', 'rv64', 'acid', 'crt', 'calm'] as const).map((p) => (
           <button
             key={p}
             type="button"
