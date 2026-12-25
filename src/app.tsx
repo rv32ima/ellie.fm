@@ -1437,11 +1437,12 @@ export function App() {
               <h1 className="welcome-name">catmod.ing</h1>
               <div className="welcome-sub">kitty · 23 · seattle, wa</div>
               <p className="welcome-bio">
-                ml infrastructure engineer. mostly linux, nix, and{' '}
+                senior ml infra engineer (catgirl infrastructure witch). doing nix crimes,
+                low-latency linux, and wiring{' '}
                 <a href="https://github.com/rv32ima/go-riscv" target="_blank" rel="noreferrer">
                   go-riscv
                 </a>{' '}
-                wired into this page's dom.
+                into this page's dom.
               </p>
             </div>
           </div>
