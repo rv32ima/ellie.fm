@@ -69,11 +69,11 @@ const PERSONAL_PROJECTS: ProjectItem[] = [
   },
   {
     name: 'nocturne',
-    stack: 'rust · embedded linux · uart / hdlc · i2c · nix',
-    metric: '4.3 mb static · 1-3 mb rss',
+    stack: 'rust · pytorch · embedded linux · uart / hdlc · i2c · nix',
+    metric: '4.3 mb static · local autopilot + 1d-tcn',
     href: 'https://github.com/rv32ima/nocturne',
     summary:
-      'offline-first Rust daemon and pitch-black OLED bedside web UI for jailbroken Eight Sleep Pod 4 hubs, replacing the stock cloud stack with a single static aarch64-musl binary. speaks directly to the Frozen and Sensor MCUs over UART (HDLC + CRC16-CCITT, 6-zone FDC1004 capacitance presence, piezo BCG heart rate & HRV, haptic wake alarms) and I2C (PCAL6416A watchdog recovery, hub LEDs), with Home Assistant MQTT auto-discovery.',
+      'offline-first Rust daemon, OLED bedside UI, and self-hosted ML companion replacing Eight Sleep’s cloud & Autopilot subscription stack on jailbroken Pod 4 hubs (~4.3 MB static aarch64-musl binary, 1-3 MB RSS). speaks directly to the Frozen/Sensor MCUs over UART (HDLC + CRC16-CCITT) and I2C, extracts live BCG heart rate/HRV, breathing rate, and 6-zone capacitance presence, runs deterministic bedtime-relative local Autopilot + thermal wake alarms + Home Assistant MQTT, and pairs over a 50 Hz raw WebSocket + TTL-bounded nudge API with an online Bayesian Ridge thermal learner and a ~40k-param PyTorch causal 1D-TCN sleep stager (<1 ms CPU inference).',
   },
   {
     name: '/dev/hack core infrastructure',
