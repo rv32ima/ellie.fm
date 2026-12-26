@@ -53,11 +53,11 @@ const WORK_PROJECTS: ProjectItem[] = [
 const PERSONAL_PROJECTS: ProjectItem[] = [
   {
     name: 't4t.net (AS395388)',
-    stack: 'bgp · bird · nixos · mellanox spectrum',
+    stack: 'bgp · bird · nixos · mellanox spectrum · cloud-hypervisor · openbao',
     metric: 'ipv4 /24 · ipv6 /48',
     href: 'https://t4t.net',
     summary:
-      'got fed up with being a customer of an ISP, so i built one: an experimental autonomous system for trans people, colocated at KOMO Plaza in Seattle. announces an IPv4 /24 and IPv6 /48 via BIRD over redundant transit (RFC 5549 next hops, Routinator RPKI), running NixOS fleet-wide including a Mellanox Spectrum switch-router on a custom kernel, pull-based Hydra deploys, iPXE netboot, step-ca, and OpenBao.',
+      'got fed up with being a customer of an ISP, so i built one: an experimental autonomous system for trans people, colocated at KOMO Plaza in Seattle. announces an IPv4 /24 and IPv6 /48 via BIRD over redundant transit (RFC 5549, Routinator RPKI) across an impermanent-ZFS NixOS fleet including a Mellanox Spectrum SN2410 switch-router on a custom kernel, iPXE netboot, and Hydra/zoomies auto-deploys. runs declarative cloud-hypervisor cattle microVMs with hardware-offloaded 2x25G active-active Intel E810 SR-IOV VF-LAG and zero-touch Tailscale + X.509/SSH cert enrollment (custom Go certd against AWS KMS-backed step-ca + declarative tailscale-acl-sync), zero-ciphertext public GitOps via OpenTofu-managed OpenBao (mTLS FQDN-scoped policies, offline-safe templates, Tailscale OIDC), SSH-jailed restic backups, and a VictoriaLogs SIEM.',
   },
   {
     name: 'go-riscv & catmod.ing',
