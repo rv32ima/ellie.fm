@@ -1571,6 +1571,31 @@ main.pay-page {
   pointer-events: none;
 }
 
+.gb-turnstile-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.gb-turnstile:empty {
+  display: none;
+}
+
+.gb-privacy {
+  font-size: 0.64rem;
+  color: #7b8098;
+  line-height: 1.3;
+}
+
+.gb-privacy a {
+  color: #9ba1bd;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gb-privacy a:hover {
+  color: var(--accent);
+}
+
 .gb-form-foot {
   display: flex;
   align-items: center;
