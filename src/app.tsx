@@ -5,6 +5,7 @@ import { AsciiCat } from './AsciiCat';
 import { PayTransparency } from './PayTransparency';
 import { PortfolioWindow } from './PortfolioWindow';
 import { GuestbookWindow, formatGuestbookText, type GuestbookEntry } from './GuestbookWindow';
+import { requestTurnstileToken } from './turnstile';
 import { ShaderCanvas, SHADER_PRESETS, type ShaderParams } from './ShaderCanvas';
 import { WinampWindow } from './WinampWindow';
 import { ShaderEditor } from './ShaderEditor';
@@ -275,6 +276,10 @@ export function App() {
   const [buddyCmd, setBuddyCmd] = useState<BuddyCommand | null>(null);
   const [guestbookText, setGuestbookText] = useState('# catmod.ing guestbook.txt (loading...)\n');
   const [guestbookRev, setGuestbookRev] = useState(0);
+  const turnstileSiteKeyRef = useRef<string | null>(
+    (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || null
+  );
+  const turnstileConfigLoadedRef = useRef(false);
 
   const handleGuestbookEntries = useCallback((entries: GuestbookEntry[]) => {
     setGuestbookText(formatGuestbookText(entries));
@@ -284,7 +289,14 @@ export function App() {
     try {
       const res = await fetch('/api/guestbook', { cache: 'no-store' });
       if (!res.ok) return;
-      const data = (await res.json()) as { entries?: GuestbookEntry[] };
+      const data = (await res.json().catch(() => ({}))) as {
+        entries?: GuestbookEntry[];
+        turnstileSiteKey?: string | null;
+      };
+      if ('turnstileSiteKey' in data) {
+        turnstileSiteKeyRef.current = data.turnstileSiteKey || null;
+        turnstileConfigLoadedRef.current = true;
+      }
       if (Array.isArray(data.entries)) {
         setGuestbookText(formatGuestbookText(data.entries));
       }
@@ -661,23 +673,42 @@ export function App() {
             const gName = typeof msg.name === 'string' ? msg.name.trim() : '';
             const gMsg = typeof msg.message === 'string' ? msg.message.trim() : '';
             if (gName && gMsg) {
-              void fetch('/api/guestbook', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: gName, message: gMsg }),
-              })
-                .then(async (res) => {
-                  const data = (await res.json()) as { entries?: GuestbookEntry[] };
+              void (async () => {
+                try {
+                  if (!turnstileConfigLoadedRef.current && !turnstileSiteKeyRef.current) {
+                    await refreshGuestbookForDOM();
+                  }
+                  const siteKey = turnstileSiteKeyRef.current;
+                  let turnstileToken: string | null = null;
+                  if (siteKey) {
+                    turnstileToken = await requestTurnstileToken(siteKey, 'guestbook_vm');
+                    if (!turnstileToken) {
+                      void refreshGuestbookForDOM();
+                      return;
+                    }
+                  }
+                  const res = await fetch('/api/guestbook', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      name: gName,
+                      message: gMsg,
+                      ...(turnstileToken ? { turnstileToken } : {}),
+                    }),
+                  });
+                  const data = (await res.json().catch(() => ({}))) as {
+                    entries?: GuestbookEntry[];
+                  };
                   if (res.ok && Array.isArray(data.entries)) {
                     setGuestbookText(formatGuestbookText(data.entries));
                     setGuestbookRev((r) => r + 1);
                   } else {
                     void refreshGuestbookForDOM();
                   }
-                })
-                .catch(() => {
+                } catch {
                   void refreshGuestbookForDOM();
-                });
+                }
+              })();
             }
             break;
           }

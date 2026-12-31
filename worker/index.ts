@@ -1,3 +1,15 @@
+import {
+  TURNSTILE_ALLOWED_ACTIONS,
+  moderateGuestbookEntry,
+  notifyDiscordGuestbook,
+  verifyTurnstileToken,
+  type ModerationRule,
+} from './moderation.ts';
+
+interface ExecutionContextMinimal {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 interface R2ObjectMinimal {
   body: ReadableStream;
   size: number;
@@ -38,8 +50,26 @@ interface GuestbookStore {
   rl?: Record<string, GuestbookRate>;
 }
 
+interface ModeratedGuestbookEntry extends GuestbookEntry {
+  moderation: {
+    model: string;
+    decision: 'review' | 'block';
+    reason: string;
+    scores: Record<ModerationRule, number> | null;
+    error?: string;
+    checkedAt: number;
+  };
+}
+
+interface GuestbookModerationStore {
+  pending: ModeratedGuestbookEntry[];
+  blocked: ModeratedGuestbookEntry[];
+}
+
 const GUESTBOOK_KEY = 'guestbook.json';
+const GUESTBOOK_MODERATION_KEY = 'guestbook-moderation.json';
 const GUESTBOOK_MAX_ENTRIES = 250;
+const GUESTBOOK_MODERATION_MAX = 100;
 const GUESTBOOK_COOLDOWN_MS = 45_000;
 const GUESTBOOK_DAILY_LIMIT = 5;
 
@@ -115,10 +145,167 @@ async function readGuestbook(bucket: R2BucketMinimal): Promise<{ store: Guestboo
   }
 }
 
+async function readModerationStore(
+  bucket: R2BucketMinimal
+): Promise<{ store: GuestbookModerationStore; etag: string | null }> {
+  const obj = await bucket.get(GUESTBOOK_MODERATION_KEY);
+  if (!obj) {
+    return { store: { pending: [], blocked: [] }, etag: null };
+  }
+  try {
+    const parsed = JSON.parse(await obj.text()) as Partial<GuestbookModerationStore>;
+    const pending = Array.isArray(parsed.pending) ? parsed.pending : [];
+    const blocked = Array.isArray(parsed.blocked) ? parsed.blocked : [];
+    return {
+      store: { pending, blocked },
+      etag: obj.etag || obj.httpEtag.replace(/^W\//, '').replace(/^"|"$/g, ''),
+    };
+  } catch {
+    return { store: { pending: [], blocked: [] }, etag: obj.etag || null };
+  }
+}
+
+function pruneDailyRateLimits(
+  rawRl: Record<string, GuestbookRate> | undefined,
+  day: string
+): Record<string, GuestbookRate> {
+  const rl: Record<string, GuestbookRate> = {};
+  for (const [k, v] of Object.entries(rawRl || {})) {
+    if (v && v.day === day) rl[k] = v;
+  }
+  return rl;
+}
+
+function checkRateLimit(
+  prev: GuestbookRate | undefined,
+  now: number
+): Response | null {
+  if (!prev) return null;
+  const waitSec = Math.ceil((GUESTBOOK_COOLDOWN_MS - (now - prev.last)) / 1000);
+  if (waitSec > 0) {
+    return Response.json(
+      { error: `slow down a lil :3 wait ${waitSec}s before signing again` },
+      { status: 429, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  if (prev.count >= GUESTBOOK_DAILY_LIMIT) {
+    return Response.json(
+      { error: 'daily signing limit reached (5/day), come back tomorrow :3' },
+      { status: 429, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  return null;
+}
+
+async function bumpGuestbookRateLimit(
+  bucket: R2BucketMinimal,
+  ipKey: string,
+  day: string,
+  now: number
+): Promise<
+  | { ok: true; entries: GuestbookEntry[] }
+  | { ok: false; response: Response }
+> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { store, etag } = await readGuestbook(bucket);
+    const rl = pruneDailyRateLimits(store.rl, day);
+    const prev = rl[ipKey];
+    const limited = checkRateLimit(prev, now);
+    if (limited) return { ok: false, response: limited };
+
+    rl[ipKey] = { last: now, day, count: (prev?.count ?? 0) + 1 };
+    const putRes = await bucket.put(
+      GUESTBOOK_KEY,
+      JSON.stringify({ entries: store.entries, rl } satisfies GuestbookStore),
+      {
+        httpMetadata: { contentType: 'application/json; charset=utf-8' },
+        onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+      }
+    );
+    if (putRes !== null) {
+      return { ok: true, entries: store.entries };
+    }
+  }
+  return {
+    ok: false,
+    response: Response.json(
+      { error: 'concurrent write conflict, try again!' },
+      { status: 409, headers: { 'Cache-Control': 'no-store' } }
+    ),
+  };
+}
+
+async function appendModeratedEntry(
+  bucket: R2BucketMinimal,
+  bucketList: 'pending' | 'blocked',
+  item: ModeratedGuestbookEntry
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { store, etag } = await readModerationStore(bucket);
+    const nextStore: GuestbookModerationStore = {
+      pending:
+        bucketList === 'pending'
+          ? [item, ...store.pending.filter((e) => e.id !== item.id)].slice(0, GUESTBOOK_MODERATION_MAX)
+          : store.pending,
+      blocked:
+        bucketList === 'blocked'
+          ? [item, ...store.blocked.filter((e) => e.id !== item.id)].slice(0, GUESTBOOK_MODERATION_MAX)
+          : store.blocked,
+    };
+    const putRes = await bucket.put(GUESTBOOK_MODERATION_KEY, JSON.stringify(nextStore), {
+      httpMetadata: { contentType: 'application/json; charset=utf-8' },
+      onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+    });
+    if (putRes !== null) return true;
+  }
+  return false;
+}
+
+async function verifyAdminToken(request: Request, expectedToken?: string): Promise<Response | null> {
+  const expected = expectedToken?.trim();
+  if (!expected) {
+    return Response.json(
+      { error: 'GUESTBOOK_ADMIN_TOKEN is not configured' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  const auth = request.headers.get('authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  if (!match) {
+    return Response.json(
+      { error: 'unauthorized' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  const enc = new TextEncoder();
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(match[1])),
+    crypto.subtle.digest('SHA-256', enc.encode(expected)),
+  ]);
+  const a = new Uint8Array(providedHash);
+  const b = new Uint8Array(expectedHash);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  if (diff !== 0) {
+    return Response.json(
+      { error: 'unauthorized' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  return null;
+}
+
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
   MEDIA?: R2BucketMinimal;
   LASTFM_API_KEY?: string;
+  TYPESAFE_API_KEY?: string;
+  GUESTBOOK_ADMIN_TOKEN?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 interface RawLastFMImage {
@@ -170,7 +357,7 @@ function normalizeTrack(t: RawLastFMTrack) {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContextMinimal): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === '/vm/assets/fmo.m4a' && env.MEDIA) {
@@ -246,8 +433,12 @@ export default {
 
       if (request.method === 'GET') {
         const { store } = await readGuestbook(env.MEDIA);
+        const turnstileSiteKey =
+          env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY
+            ? env.TURNSTILE_SITE_KEY
+            : null;
         return Response.json(
-          { entries: store.entries, total: store.entries.length },
+          { entries: store.entries, total: store.entries.length, turnstileSiteKey },
           { headers: { 'Cache-Control': 'no-store' } }
         );
       }
@@ -256,10 +447,14 @@ export default {
         let body: Record<string, unknown>;
         try {
           const raw = await request.text();
-          if (raw.length > 2048) {
+          if (raw.length > 4096) {
             return Response.json({ error: 'payload too large' }, { status: 413 });
           }
-          body = JSON.parse(raw) as Record<string, unknown>;
+          const parsed: unknown = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return Response.json({ error: 'expected json object' }, { status: 400 });
+          }
+          body = parsed as Record<string, unknown>;
         } catch {
           return Response.json({ error: 'invalid json' }, { status: 400 });
         }
@@ -279,41 +474,188 @@ export default {
 
         const now = Date.now();
         const day = new Date(now).toISOString().slice(0, 10);
-        const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local';
+        const ip = (
+          request.headers.get('cf-connecting-ip') ||
+          request.headers.get('x-forwarded-for')?.split(',')[0] ||
+          'local'
+        ).trim();
         const ipKey = await hashIP(ip, day);
+
+        // Check rate limits before calling Turnstile or Jev so throttled IPs cannot burn API credits.
+        {
+          const { store } = await readGuestbook(env.MEDIA);
+          const rl = pruneDailyRateLimits(store.rl, day);
+          const limited = checkRateLimit(rl[ipKey], now);
+          if (limited) return limited;
+        }
+
+        // Verify Cloudflare Turnstile before calling Jev so bots cannot burn Jev credits.
+        if (env.TURNSTILE_SECRET_KEY && !env.TURNSTILE_SITE_KEY) {
+          console.warn('TURNSTILE_SECRET_KEY is set without TURNSTILE_SITE_KEY');
+          return Response.json(
+            { error: 'human check is misconfigured on the server' },
+            { status: 503, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+        if (env.TURNSTILE_SITE_KEY && !env.TURNSTILE_SECRET_KEY) {
+          console.warn('TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY; skipping Turnstile verification');
+        }
+        if (env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY) {
+          const tsRes = await verifyTurnstileToken(
+            body.turnstileToken,
+            env.TURNSTILE_SECRET_KEY,
+            ip,
+            {
+              expectedHostname: url.hostname,
+              allowedActions: TURNSTILE_ALLOWED_ACTIONS,
+            }
+          );
+          if (!tsRes.ok) {
+            return Response.json(
+              { error: tsRes.error },
+              { status: tsRes.status, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+        }
+
+        const entry: GuestbookEntry = {
+          id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          ...(siteRes.value ? { site: siteRes.value } : {}),
+          message,
+          createdAt: now,
+        };
+
+        let modResult: Awaited<ReturnType<typeof moderateGuestbookEntry>> | null = null;
+        if (env.TYPESAFE_API_KEY) {
+          modResult = await moderateGuestbookEntry(
+            { name, site: siteRes.value, message },
+            env.TYPESAFE_API_KEY
+          );
+        } else {
+          console.warn('TYPESAFE_API_KEY is not configured; skipping Jev moderation');
+        }
+
+        if (modResult && modResult.decision === 'block') {
+          const bumped = await bumpGuestbookRateLimit(env.MEDIA, ipKey, day, now);
+          if (!bumped.ok) return bumped.response;
+
+          const blockedRecord: ModeratedGuestbookEntry = {
+            ...entry,
+            moderation: {
+              model: modResult.model,
+              decision: 'block',
+              reason: modResult.reason,
+              scores: modResult.scores,
+              checkedAt: Date.now(),
+            },
+          };
+          const recordPromise = appendModeratedEntry(env.MEDIA, 'blocked', blockedRecord)
+            .then((ok) => {
+              if (!ok) console.warn(`failed to record blocked entry ${entry.id} after R2 retries`);
+              return ok;
+            })
+            .catch((err) => {
+              console.warn('failed to record blocked entry:', err instanceof Error ? err.message : String(err));
+              return false;
+            });
+          if (ctx) {
+            ctx.waitUntil(recordPromise);
+          } else {
+            await recordPromise;
+          }
+
+          if (env.DISCORD_WEBHOOK_URL) {
+            const notifyPromise = notifyDiscordGuestbook(env.DISCORD_WEBHOOK_URL, {
+              kind: 'blocked',
+              id: entry.id,
+              name: entry.name,
+              site: entry.site,
+              message: entry.message,
+              reason: modResult.reason,
+              model: modResult.model,
+              scores: modResult.scores,
+            });
+            if (ctx) {
+              ctx.waitUntil(notifyPromise);
+            } else {
+              await notifyPromise;
+            }
+          }
+
+          return Response.json(
+            { error: 'that got flagged by the spam/mod filter >.< if this was a mistake, ping kitty!' },
+            { status: 422, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        if (modResult && modResult.decision === 'review') {
+          const pendingRecord: ModeratedGuestbookEntry = {
+            ...entry,
+            moderation: {
+              model: modResult.model,
+              decision: 'review',
+              reason: modResult.reason,
+              scores: modResult.scores,
+              ...(modResult.error ? { error: modResult.error } : {}),
+              checkedAt: Date.now(),
+            },
+          };
+
+          const saved = await appendModeratedEntry(env.MEDIA, 'pending', pendingRecord);
+          if (!saved) {
+            return Response.json(
+              { error: 'concurrent write conflict, try again!' },
+              { status: 409, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+
+          const bumped = await bumpGuestbookRateLimit(env.MEDIA, ipKey, day, now);
+          const currentEntries = bumped.ok
+            ? bumped.entries
+            : (await readGuestbook(env.MEDIA)).store.entries;
+
+          if (env.DISCORD_WEBHOOK_URL) {
+            const notifyPromise = notifyDiscordGuestbook(env.DISCORD_WEBHOOK_URL, {
+              kind: 'review',
+              id: entry.id,
+              name: entry.name,
+              site: entry.site,
+              message: entry.message,
+              reason: modResult.reason,
+              model: modResult.model,
+              scores: modResult.scores,
+              error: modResult.error,
+            });
+            if (ctx) {
+              ctx.waitUntil(notifyPromise);
+            } else {
+              await notifyPromise;
+            }
+          }
+
+          return Response.json(
+            {
+              ok: true,
+              pending: true,
+              id: entry.id,
+              entries: currentEntries,
+              total: currentEntries.length,
+            },
+            { status: 202, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
 
         for (let attempt = 0; attempt < 4; attempt++) {
           const { store, etag } = await readGuestbook(env.MEDIA);
-          const rl: Record<string, GuestbookRate> = {};
-          for (const [k, v] of Object.entries(store.rl || {})) {
-            if (v && v.day === day) rl[k] = v;
-          }
+          const rl = pruneDailyRateLimits(store.rl, day);
           const prev = rl[ipKey];
-          if (prev) {
-            const waitSec = Math.ceil((GUESTBOOK_COOLDOWN_MS - (now - prev.last)) / 1000);
-            if (waitSec > 0) {
-              return Response.json(
-                { error: `slow down a lil :3 wait ${waitSec}s before signing again` },
-                { status: 429, headers: { 'Cache-Control': 'no-store' } }
-              );
-            }
-            if (prev.count >= GUESTBOOK_DAILY_LIMIT) {
-              return Response.json(
-                { error: 'daily signing limit reached (5/day), come back tomorrow :3' },
-                { status: 429, headers: { 'Cache-Control': 'no-store' } }
-              );
-            }
-          }
+          const limited = checkRateLimit(prev, now);
+          if (limited) return limited;
 
-          const entry: GuestbookEntry = {
-            id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-            name,
-            ...(siteRes.value ? { site: siteRes.value } : {}),
-            message,
-            createdAt: now,
-          };
-
-          const nextEntries = [entry, ...store.entries].slice(0, GUESTBOOK_MAX_ENTRIES);
+          const nextEntries = [entry, ...store.entries]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, GUESTBOOK_MAX_ENTRIES);
           rl[ipKey] = { last: now, day, count: (prev?.count ?? 0) + 1 };
           const nextStore: GuestbookStore = { entries: nextEntries, rl };
 
@@ -323,6 +665,27 @@ export default {
           });
 
           if (putRes !== null) {
+            if (env.DISCORD_WEBHOOK_URL) {
+              const notifyPromise = notifyDiscordGuestbook(env.DISCORD_WEBHOOK_URL, {
+                kind: 'published',
+                id: entry.id,
+                name: entry.name,
+                site: entry.site,
+                message: entry.message,
+                ...(modResult
+                  ? {
+                      reason: modResult.reason,
+                      model: modResult.model,
+                      scores: modResult.scores,
+                    }
+                  : {}),
+              });
+              if (ctx) {
+                ctx.waitUntil(notifyPromise);
+              } else {
+                await notifyPromise;
+              }
+            }
             return Response.json(
               { ok: true, entry, entries: nextEntries, total: nextEntries.length },
               { status: 201, headers: { 'Cache-Control': 'no-store' } }
@@ -333,6 +696,198 @@ export default {
         return Response.json(
           { error: 'concurrent write conflict, try again!' },
           { status: 409, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+
+    if (url.pathname === '/api/guestbook/moderation') {
+      if (!env.MEDIA) {
+        return Response.json(
+          { error: 'guestbook storage is not configured' },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+      const authErr = await verifyAdminToken(request, env.GUESTBOOK_ADMIN_TOKEN);
+      if (authErr) return authErr;
+
+      if (request.method === 'GET') {
+        const { store } = await readModerationStore(env.MEDIA);
+        return Response.json(
+          {
+            pending: store.pending,
+            blocked: store.blocked,
+            pendingCount: store.pending.length,
+            blockedCount: store.blocked.length,
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+
+      if (request.method === 'POST') {
+        let body: Record<string, unknown>;
+        try {
+          const parsed: unknown = await request.json();
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return Response.json(
+              { error: 'expected json object' },
+              { status: 400, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
+          body = parsed as Record<string, unknown>;
+        } catch {
+          return Response.json(
+            { error: 'invalid json' },
+            { status: 400, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        const action = typeof body.action === 'string' ? body.action : '';
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        if (!id || (action !== 'approve' && action !== 'reject' && action !== 'delete')) {
+          return Response.json(
+            { error: 'expected { action: "approve" | "reject" | "delete", id: string }' },
+            { status: 400, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        if (action === 'delete') {
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const { store, etag } = await readGuestbook(env.MEDIA);
+            const nextEntries = store.entries.filter((e) => e.id !== id);
+            if (nextEntries.length === store.entries.length) {
+              return Response.json(
+                { error: 'entry not found' },
+                { status: 404, headers: { 'Cache-Control': 'no-store' } }
+              );
+            }
+            const putRes = await env.MEDIA.put(
+              GUESTBOOK_KEY,
+              JSON.stringify({ entries: nextEntries, rl: store.rl } satisfies GuestbookStore),
+              {
+                httpMetadata: { contentType: 'application/json; charset=utf-8' },
+                onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+              }
+            );
+            if (putRes !== null) {
+              return Response.json(
+                { ok: true, deleted: id, total: nextEntries.length },
+                { headers: { 'Cache-Control': 'no-store' } }
+              );
+            }
+          }
+          return Response.json(
+            { error: 'concurrent write conflict, try again!' },
+            { status: 409, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        if (action === 'reject') {
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const { store, etag } = await readModerationStore(env.MEDIA);
+            const nextPending = store.pending.filter((e) => e.id !== id);
+            if (nextPending.length === store.pending.length) {
+              return Response.json(
+                { error: 'pending entry not found' },
+                { status: 404, headers: { 'Cache-Control': 'no-store' } }
+              );
+            }
+            const putRes = await env.MEDIA.put(
+              GUESTBOOK_MODERATION_KEY,
+              JSON.stringify({ pending: nextPending, blocked: store.blocked } satisfies GuestbookModerationStore),
+              {
+                httpMetadata: { contentType: 'application/json; charset=utf-8' },
+                onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+              }
+            );
+            if (putRes !== null) {
+              return Response.json(
+                { ok: true, rejected: id, pendingCount: nextPending.length },
+                { headers: { 'Cache-Control': 'no-store' } }
+              );
+            }
+          }
+          return Response.json(
+            { error: 'concurrent write conflict, try again!' },
+            { status: 409, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        // action === 'approve': promote from pending or blocked into guestbook.json first, then remove from moderation store.
+        const initialMod = await readModerationStore(env.MEDIA);
+        const target =
+          initialMod.store.pending.find((e) => e.id === id) ||
+          initialMod.store.blocked.find((e) => e.id === id);
+        if (!target) {
+          return Response.json(
+            { error: 'moderated entry not found' },
+            { status: 404, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        const cleanEntry: GuestbookEntry = {
+          id: target.id,
+          name: target.name,
+          ...(target.site ? { site: target.site } : {}),
+          message: target.message,
+          createdAt: target.createdAt,
+        };
+
+        let publishedTotal = -1;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const { store, etag } = await readGuestbook(env.MEDIA);
+          const merged = [cleanEntry, ...store.entries.filter((e) => e.id !== cleanEntry.id)]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, GUESTBOOK_MAX_ENTRIES);
+          const putRes = await env.MEDIA.put(
+            GUESTBOOK_KEY,
+            JSON.stringify({ entries: merged, rl: store.rl } satisfies GuestbookStore),
+            {
+              httpMetadata: { contentType: 'application/json; charset=utf-8' },
+              onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+            }
+          );
+          if (putRes !== null) {
+            publishedTotal = merged.length;
+            break;
+          }
+        }
+        if (publishedTotal < 0) {
+          return Response.json(
+            { error: 'concurrent write conflict while publishing, try again!' },
+            { status: 409, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
+
+        let cleaned = false;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const { store, etag } = await readModerationStore(env.MEDIA);
+          const nextStore: GuestbookModerationStore = {
+            pending: store.pending.filter((e) => e.id !== id),
+            blocked: store.blocked.filter((e) => e.id !== id),
+          };
+          const putRes = await env.MEDIA.put(GUESTBOOK_MODERATION_KEY, JSON.stringify(nextStore), {
+            httpMetadata: { contentType: 'application/json; charset=utf-8' },
+            onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: '*' },
+          });
+          if (putRes !== null) {
+            cleaned = true;
+            break;
+          }
+        }
+        if (!cleaned) {
+          console.warn(`approved ${id} but failed to remove it from moderation queue after retries`);
+        }
+
+        return Response.json(
+          {
+            ok: true,
+            approved: cleanEntry,
+            total: publishedTotal,
+            ...(cleaned ? {} : { moderationCleanupPending: true }),
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
         );
       }
 

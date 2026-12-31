@@ -11,5 +11,8 @@
       "binding": "MEDIA",
       "bucket_name": "catmod-media"
     }
-  ]
+  ],
+  "vars": {
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHKtKQWX-S-vSWUP"
+  }
 }

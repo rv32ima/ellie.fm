@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { playSoftClick as playClick } from './sfx';
+import { loadTurnstileScript } from './turnstile';
 
 export interface GuestbookEntry {
   id: string;
@@ -63,18 +64,36 @@ export function GuestbookWindow({
   const [hp, setHp] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(
+    (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || null
+  );
+  const [turnstileReady, setTurnstileReady] = useState(false);
+  const [turnstileLoadErr, setTurnstileLoadErr] = useState(false);
+  const [turnstileRetryKey, setTurnstileRetryKey] = useState(0);
+  const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+  const turnstileTokenRef = useRef<string | null>(null);
 
   const fetchEntries = useCallback(async () => {
     setLoading(true);
     setLoadErr(null);
     try {
       const res = await fetch('/api/guestbook', { cache: 'no-store' });
-      const data = (await res.json()) as { entries?: GuestbookEntry[]; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        entries?: GuestbookEntry[];
+        turnstileSiteKey?: string | null;
+        error?: string;
+      };
       if (!res.ok) {
         setLoadErr(data.error || `http ${res.status}`);
-      } else if (Array.isArray(data.entries)) {
-        setEntries(data.entries);
-        onEntriesChange?.(data.entries);
+      } else {
+        if ('turnstileSiteKey' in data) {
+          setTurnstileSiteKey(data.turnstileSiteKey || null);
+        }
+        if (Array.isArray(data.entries)) {
+          setEntries(data.entries);
+          onEntriesChange?.(data.entries);
+        }
       }
     } catch {
       setLoadErr('could not reach /api/guestbook');
@@ -87,6 +106,60 @@ export function GuestbookWindow({
     void fetchEntries();
   }, [fetchEntries, refreshKey]);
 
+  useEffect(() => {
+    if (!turnstileSiteKey || !turnstileRef.current) return;
+    let cancelled = false;
+    setTurnstileLoadErr(false);
+    setTurnstileReady(false);
+    turnstileTokenRef.current = null;
+
+    void loadTurnstileScript()
+      .then((ts) => {
+        if (cancelled || !turnstileRef.current) return;
+        turnstileWidgetIdRef.current = ts.render(turnstileRef.current, {
+          sitekey: turnstileSiteKey,
+          action: 'guestbook',
+          theme: 'dark',
+          appearance: 'interaction-only',
+          callback: (token) => {
+            if (cancelled) return;
+            turnstileTokenRef.current = token;
+            setTurnstileReady(true);
+            setTurnstileLoadErr(false);
+          },
+          'expired-callback': () => {
+            if (cancelled) return;
+            turnstileTokenRef.current = null;
+            setTurnstileReady(false);
+          },
+          'error-callback': () => {
+            if (cancelled) return;
+            turnstileTokenRef.current = null;
+            setTurnstileReady(false);
+            setTurnstileLoadErr(true);
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTurnstileLoadErr(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      turnstileTokenRef.current = null;
+      if (turnstileWidgetIdRef.current && window.turnstile) {
+        try {
+          window.turnstile.remove(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+      turnstileWidgetIdRef.current = null;
+    };
+  }, [turnstileSiteKey, turnstileRetryKey]);
+
   const onSubmit = async (e: Event) => {
     e.preventDefault();
     if (submitting) return;
@@ -97,9 +170,35 @@ export function GuestbookWindow({
       return;
     }
 
+    if (turnstileSiteKey && !turnstileTokenRef.current) {
+      if (turnstileLoadErr) {
+        setTurnstileLoadErr(false);
+        if (turnstileWidgetIdRef.current && window.turnstile) {
+          try {
+            window.turnstile.reset(turnstileWidgetIdRef.current);
+          } catch {
+            setTurnstileRetryKey((k) => k + 1);
+          }
+        } else {
+          setTurnstileRetryKey((k) => k + 1);
+        }
+        setStatus({
+          kind: 'err',
+          text: 'retrying human check... (allow challenges.cloudflare.com if blocked)',
+        });
+      } else {
+        setStatus({
+          kind: 'err',
+          text: 'waiting on human check... try again in a sec :3',
+        });
+      }
+      return;
+    }
+
     playClick();
     setSubmitting(true);
     setStatus(null);
+    const turnstileToken = turnstileTokenRef.current || undefined;
     try {
       const res = await fetch('/api/guestbook', {
         method: 'POST',
@@ -109,10 +208,12 @@ export function GuestbookWindow({
           site: site.trim() || undefined,
           message: trimmedMsg,
           hp,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        pending?: boolean;
         entries?: GuestbookEntry[];
         error?: string;
       };
@@ -124,12 +225,26 @@ export function GuestbookWindow({
           onEntriesChange?.(data.entries);
         }
         setMessage('');
-        setStatus({ kind: 'ok', text: 'signed! thanks for visiting :3' });
+        setStatus({
+          kind: 'ok',
+          text: data.pending
+            ? 'signed! held for a quick review before showing up :3'
+            : 'signed! thanks for visiting :3',
+        });
       }
     } catch {
       setStatus({ kind: 'err', text: 'network error while signing' });
     } finally {
       setSubmitting(false);
+      if (turnstileSiteKey && turnstileWidgetIdRef.current && window.turnstile) {
+        turnstileTokenRef.current = null;
+        setTurnstileReady(false);
+        try {
+          window.turnstile.reset(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore reset errors
+        }
+      }
     }
   };
 
@@ -196,13 +311,29 @@ export function GuestbookWindow({
             {status ? (
               <span className={status.kind === 'err' ? 'gb-err' : 'gb-ok'}>{status.text}</span>
             ) : (
-              `${message.length}/280`
+              `${message.length}/280${turnstileSiteKey && !turnstileReady && !turnstileLoadErr ? ' · checking...' : ''}`
             )}
           </span>
           <button type="submit" className="chip-btn chip-primary" disabled={submitting}>
             {submitting ? 'signing...' : 'sign'}
           </button>
         </div>
+        {turnstileSiteKey && (
+          <div className="gb-turnstile-wrap">
+            <div className="gb-turnstile" ref={turnstileRef} />
+            <div className="gb-privacy">
+              spam protection via cloudflare turnstile (
+              <a
+                href="https://www.cloudflare.com/turnstile-privacy-policy/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                privacy policy
+              </a>
+              )
+            </div>
+          </div>
+        )}
       </form>
 
       <div className="section-title" style={{ marginBottom: 0 }}>

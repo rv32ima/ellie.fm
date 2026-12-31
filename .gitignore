@@ -24,4 +24,7 @@ dist-ssr
 *.sw?
 
 .dev.vars
+.envrc
+.envrc.local
+.wrangler
 public/vm/assets/fmo.m4a

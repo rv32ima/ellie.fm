@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "deploy": "npm run build && wrangler deploy",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test worker/moderation.test.ts scripts/guestbook-tui.test.mjs",
+    "guestbook": "node scripts/guestbook-tui.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.4",
