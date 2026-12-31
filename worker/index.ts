@@ -2,6 +2,7 @@ import {
   TURNSTILE_ALLOWED_ACTIONS,
   moderateGuestbookEntry,
   notifyDiscordGuestbook,
+  resolveTurnstileHostname,
   verifyTurnstileToken,
   type ModerationRule,
 } from './moderation.ts';
@@ -356,8 +357,50 @@ function normalizeTrack(t: RawLastFMTrack) {
   };
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: ExecutionContextMinimal): Promise<Response> {
+export const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    // Vite bundle + Turnstile script; wasm-unsafe-eval lets go-riscv/ts-net run WebAssembly.
+    "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com",
+    "worker-src 'self'",
+    // Guest VDOM <style> surfaces and Preact inline style props.
+    "style-src 'self' 'unsafe-inline'",
+    // Local badges/assets, safe data images, and Last.fm album art CDNs.
+    "img-src 'self' data: https://lastfm.freetls.fastly.net https://*.lst.fm https://*.last.fm https://*.akamaized.net",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data:",
+    // API, Turnstile, Tailscale/custom Headscale controlplane & DERP traffic (HTTPS + WSS only).
+    "connect-src 'self' https: wss:",
+    'frame-src https://challenges.cloudflare.com',
+    "manifest-src 'self'",
+  ].join('; '),
+};
+
+export function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    headers.set(name, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function handleRequest(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContextMinimal
+): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === '/vm/assets/fmo.m4a' && env.MEDIA) {
@@ -490,23 +533,34 @@ export default {
         }
 
         // Verify Cloudflare Turnstile before calling Jev so bots cannot burn Jev credits.
-        if (env.TURNSTILE_SECRET_KEY && !env.TURNSTILE_SITE_KEY) {
-          console.warn('TURNSTILE_SECRET_KEY is set without TURNSTILE_SITE_KEY');
+        const hasTurnstileSiteKey = Boolean(env.TURNSTILE_SITE_KEY);
+        const hasTurnstileSecretKey = Boolean(env.TURNSTILE_SECRET_KEY);
+        if (hasTurnstileSiteKey !== hasTurnstileSecretKey) {
+          console.warn(
+            hasTurnstileSecretKey
+              ? 'TURNSTILE_SECRET_KEY is set without TURNSTILE_SITE_KEY'
+              : 'TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY'
+          );
           return Response.json(
             { error: 'human check is misconfigured on the server' },
             { status: 503, headers: { 'Cache-Control': 'no-store' } }
           );
         }
-        if (env.TURNSTILE_SITE_KEY && !env.TURNSTILE_SECRET_KEY) {
-          console.warn('TURNSTILE_SITE_KEY is set without TURNSTILE_SECRET_KEY; skipping Turnstile verification');
-        }
-        if (env.TURNSTILE_SECRET_KEY && env.TURNSTILE_SITE_KEY) {
+        const turnstileEnabled = hasTurnstileSiteKey && hasTurnstileSecretKey;
+        if (turnstileEnabled) {
+          const expectedHostname = resolveTurnstileHostname(url.hostname);
+          if (!expectedHostname) {
+            return Response.json(
+              { error: 'human check is not available on this host' },
+              { status: 403, headers: { 'Cache-Control': 'no-store' } }
+            );
+          }
           const tsRes = await verifyTurnstileToken(
             body.turnstileToken,
-            env.TURNSTILE_SECRET_KEY,
+            env.TURNSTILE_SECRET_KEY ?? '',
             ip,
             {
-              expectedHostname: url.hostname,
+              expectedHostname,
               allowedActions: TURNSTILE_ALLOWED_ACTIONS,
             }
           );
@@ -519,7 +573,7 @@ export default {
         }
 
         const entry: GuestbookEntry = {
-          id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          id: `${now.toString(36)}-${crypto.randomUUID()}`,
           name,
           ...(siteRes.value ? { site: siteRes.value } : {}),
           message,
@@ -532,6 +586,16 @@ export default {
             { name, site: siteRes.value, message },
             env.TYPESAFE_API_KEY
           );
+        } else if (turnstileEnabled) {
+          console.warn('TYPESAFE_API_KEY is not configured; holding guestbook entry for manual review');
+          modResult = {
+            decision: 'review',
+            model: 'unconfigured',
+            reason: 'moderation_unconfigured',
+            scores: null,
+            triggered: [],
+            error: 'TYPESAFE_API_KEY is not configured',
+          };
         } else {
           console.warn('TYPESAFE_API_KEY is not configured; skipping Jev moderation');
         }
@@ -602,6 +666,12 @@ export default {
             },
           };
 
+          // Reserve the rate-limit slot before queueing the pending entry so a
+          // throttled/concurrent request never leaves an orphan pending record or
+          // skips the 429 response.
+          const bumped = await bumpGuestbookRateLimit(env.MEDIA, ipKey, day, now);
+          if (!bumped.ok) return bumped.response;
+
           const saved = await appendModeratedEntry(env.MEDIA, 'pending', pendingRecord);
           if (!saved) {
             return Response.json(
@@ -610,10 +680,7 @@ export default {
             );
           }
 
-          const bumped = await bumpGuestbookRateLimit(env.MEDIA, ipKey, day, now);
-          const currentEntries = bumped.ok
-            ? bumped.entries
-            : (await readGuestbook(env.MEDIA)).store.entries;
+          const currentEntries = bumped.entries;
 
           if (env.DISCORD_WEBHOOK_URL) {
             const notifyPromise = notifyDiscordGuestbook(env.DISCORD_WEBHOOK_URL, {
@@ -945,14 +1012,20 @@ export default {
           },
           { headers: { 'Cache-Control': 'public, max-age=20' } }
         );
-      } catch (e) {
+      } catch {
         return Response.json(
-          { error: String(e) },
+          { error: 'last.fm upstream request failed' },
           { status: 502, headers: { 'Cache-Control': 'no-store' } }
         );
       }
     }
 
     return env.ASSETS.fetch(request);
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContextMinimal): Promise<Response> {
+    const response = await handleRequest(request, env, ctx);
+    return withSecurityHeaders(response);
   },
 };

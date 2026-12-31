@@ -6,6 +6,7 @@ import {
   renderFrame,
   resolveAdminToken,
   sanitizeTerminalText,
+  validateBaseUrl,
   visibleLength,
   wrapText,
 } from './guestbook-tui.mjs';
@@ -170,6 +171,27 @@ test('parseEnvValue trims whitespace around quotes and strips inline comments', 
   assert.equal(parseEnvValue('"abc123"   '), 'abc123');
   assert.equal(parseEnvValue(" 'hello'  "), 'hello');
   assert.equal(parseEnvValue('raw_token # trailing comment'), 'raw_token');
+});
+
+test('validateBaseUrl refuses non-HTTPS base URLs except localhost/127.0.0.1', () => {
+  assert.equal(validateBaseUrl('https://catmod.ing/'), 'https://catmod.ing');
+  assert.equal(validateBaseUrl('https://catmod.ing/api/'), 'https://catmod.ing/api');
+  assert.equal(validateBaseUrl('http://localhost:8787/'), 'http://localhost:8787');
+  assert.equal(validateBaseUrl('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
+
+  assert.throws(() => validateBaseUrl('http://evil.example'), /https:\/\//);
+  assert.throws(() => validateBaseUrl('http://catmod.ing'), /https:\/\//);
+  assert.throws(() => validateBaseUrl('ftp://catmod.ing'), /https:\/\//);
+  assert.throws(() => validateBaseUrl('not a url'), /valid URL/);
+  assert.throws(
+    () =>
+      new GuestbookClient({
+        baseUrl: 'http://evil.example',
+        token: 'tok',
+        fetchImpl: async () => new Response('nope'),
+      }),
+    /https:\/\//
+  );
 });
 
 test('renderFrame handles wide CJK/emoji, busy 3-digit tabs at 60x16, long URLs, and tiny terminals', () => {

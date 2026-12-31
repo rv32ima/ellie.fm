@@ -24,6 +24,7 @@ import {
 } from './TerminalWindow';
 import { VirtioDOMRenderer, type VDOMEventPayload, type VDOMSurface } from './VirtioDOM';
 import { pushCpuTelemetry, resetCpuTelemetry } from './cpuTelemetry';
+import { isValidIPv4 } from './netSafety';
 import { Window, type WindowFrameStyle, type WindowVariant } from './Window';
 import { dispatchVDOMCanvasPacket } from './vdomCanvas';
 import {
@@ -1384,7 +1385,7 @@ export function App() {
 
   const configureEth0 = useCallback(() => {
     const ip = tsNetMap?.selfIPv4;
-    if (!ip || !workerRef.current) return;
+    if (!ip || !isValidIPv4(ip) || !workerRef.current) return;
     const suffix = tsNetMap?.magicDNSSuffix?.replace(/[^a-zA-Z0-9.-]/g, '') || '';
     const cmd = suffix
       ? `ts-up ${ip} && ip link set eth0 mtu 1280 && echo "search ${suffix}" >> /etc/resolv.conf\n`
@@ -1400,6 +1401,7 @@ export function App() {
       vmShellReady &&
       tsState === 'Running' &&
       tsNetMap?.selfIPv4 &&
+      isValidIPv4(tsNetMap.selfIPv4) &&
       lastConfiguredTSIPRef.current !== tsNetMap.selfIPv4
     ) {
       configureEth0();
@@ -1719,7 +1721,9 @@ export function App() {
           vmState={vmState}
           progress={vmProgress}
           stats={vmStats}
-          tailscaleIP={tsState === 'Running' ? (tsNetMap?.selfIPv4 || '') : ''}
+          tailscaleIP={
+            tsState === 'Running' && isValidIPv4(tsNetMap?.selfIPv4) ? tsNetMap!.selfIPv4 : ''
+          }
           bootSeq={vmBootSeq}
           subscribeSerial={subscribeSerial}
           onBoot={bootVM}

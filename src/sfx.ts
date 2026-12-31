@@ -1,4 +1,5 @@
 // Tiny zero-dependency Web Audio synth for retro OS error chords, glitch bursts & killswitch chime.
+import { isSafeVdomMediaUrl } from './netSafety';
 
 let audioCtx: AudioContext | null = null;
 
@@ -326,7 +327,7 @@ export function playVDOMMedia(
   onTelemetry: (t: VDOMMediaTelemetry) => void
 ) {
   stopVDOMMedia(clientId);
-  if (!url.startsWith('/') || url.includes('..')) return;
+  if (!isSafeVdomMediaUrl(url)) return;
 
   const el = new Audio(url);
   el.preload = 'auto';

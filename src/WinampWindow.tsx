@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { isSafeHttpUrl } from './netSafety';
 import './WinampWindow.css';
 
 interface TrackInfo {
@@ -32,6 +33,8 @@ function fmtClock(sec: number): string {
   const r = s % 60;
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
+
+const DEFAULT_TRACK_URL = 'https://www.last.fm/user/kittydigital';
 
 const EQ_BANDS = [
   { lbl: '60', h: 72 },
@@ -91,6 +94,8 @@ export function WinampWindow({ calm }: { calm: boolean }) {
   const allTracks: TrackInfo[] = data?.track ? [data.track, ...(data.recent || [])] : [];
   const safeIdx = Math.min(selectedIdx, Math.max(0, allTracks.length - 1));
   const activeTrack = allTracks[safeIdx] ?? null;
+  const activeTrackUrl =
+    activeTrack && isSafeHttpUrl(activeTrack.url) ? activeTrack.url : DEFAULT_TRACK_URL;
   const isLiveDeck = !!data?.nowPlaying && safeIdx === 0;
 
   useEffect(() => {
@@ -247,7 +252,7 @@ export function WinampWindow({ calm }: { calm: boolean }) {
           <div className="wa2-right">
             <div className="wa2-ticker-box">
               <a
-                href={activeTrack?.url || 'https://www.last.fm/user/kittydigital'}
+                href={activeTrackUrl}
                 target="_blank"
                 rel="noreferrer"
                 className={`wa2-ticker ${shouldScroll ? 'wa2-ticker-scroll' : ''}`}
@@ -334,7 +339,7 @@ export function WinampWindow({ calm }: { calm: boolean }) {
               |◀
             </button>
             <a
-              href={activeTrack?.url || 'https://www.last.fm/user/kittydigital'}
+              href={activeTrackUrl}
               target="_blank"
               rel="noreferrer"
               className="wa2-cbtn"
@@ -420,7 +425,7 @@ export function WinampWindow({ calm }: { calm: boolean }) {
         </div>
         <div className="wa2-art-strip">
           <a
-            href={activeTrack?.url || 'https://www.last.fm/user/kittydigital'}
+            href={activeTrackUrl}
             target="_blank"
             rel="noreferrer"
             className="wa2-cover-link"
@@ -433,7 +438,7 @@ export function WinampWindow({ calm }: { calm: boolean }) {
           </a>
           <div className="wa2-track-meta">
             <a
-              href={activeTrack?.url || 'https://www.last.fm/user/kittydigital'}
+              href={activeTrackUrl}
               target="_blank"
               rel="noreferrer"
               className="wa2-meta-title"
@@ -495,7 +500,13 @@ export function WinampWindow({ calm }: { calm: boolean }) {
                     aria-selected={i === safeIdx}
                     className={`wa2-pl-row ${i === 0 && data?.nowPlaying ? 'wa2-pl-row-cur' : ''} ${i === safeIdx ? 'wa2-pl-row-sel' : ''}`}
                     onClick={() => setSelectedIdx(i)}
-                    onDblClick={() => window.open(r.url, '_blank', 'noopener,noreferrer')}
+                    onDblClick={() =>
+                      window.open(
+                        isSafeHttpUrl(r.url) ? r.url : DEFAULT_TRACK_URL,
+                        '_blank',
+                        'noopener,noreferrer'
+                      )
+                    }
                     title="Click to load on deck · double-click for Last.fm"
                   >
                     <span className="wa2-pl-idx">{i + 1}.</span>
