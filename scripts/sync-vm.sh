@@ -7,6 +7,8 @@ RISCV_DIR="${GO_RISCV_DIR:-$ROOT_DIR/../go-riscv}"
 OUT_DIR="$ROOT_DIR/public/vm"
 
 mkdir -p "$OUT_DIR"
+TMP_TS_NET="$(mktemp "${TMPDIR:-/tmp}/ts-net.XXXXXX")"
+trap 'rm -f "$TMP_TS_NET"' EXIT
 
 echo "==> Building web-bundle via Nix in $RISCV_DIR..."
 (
@@ -17,9 +19,8 @@ echo "==> Building web-bundle via Nix in $RISCV_DIR..."
   echo "==> Compiling opt-in ts-net.zbin (Tailscale WireGuard/DERP WASM bridge)..."
   (
     cd "$RISCV_DIR/cmd/ts-net-wasm"
-    GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /tmp/ts-net.wasm .
-    gzip -9 -c /tmp/ts-net.wasm > "$OUT_DIR/ts-net.zbin"
-    rm -f /tmp/ts-net.wasm
+    GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$TMP_TS_NET" .
+    gzip -9 -c "$TMP_TS_NET" > "$OUT_DIR/ts-net.zbin"
   )
 )
 

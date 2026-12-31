@@ -1,6 +1,7 @@
 import { h, type ComponentChild, type JSX } from 'preact';
 import { AsciiCat } from './AsciiCat';
 import { getVDOMCanvasRef } from './vdomCanvas';
+import { isSafeCssValue, isSafePropName, isSafeUrl, isUrlAttributeName, sanitizeCss } from './vdomSanitize';
 import type { WindowFrameStyle, WindowVariant } from './Window';
 
 export type VDOMNode =
@@ -81,44 +82,21 @@ const ALLOWED_TAGS = new Set([
   'polygon', 'text', 'tspan', 'defs', 'linearGradient', 'radialGradient', 'stop',
 ]);
 
-const EVENT_MAP: Record<string, string> = {
-  onClick: 'click',
-  onDoubleClick: 'dblclick',
-  onInput: 'input',
-  onChange: 'change',
-  onSubmit: 'submit',
-  onKeyDown: 'keydown',
-  onKeyUp: 'keyup',
-  onFocus: 'focus',
-  onBlur: 'blur',
-  onMouseEnter: 'mouseenter',
-  onMouseLeave: 'mouseleave',
-  onPointerDown: 'pointerdown',
-  onPointerUp: 'pointerup',
+const EVENT_MAP: Record<string, { prop: string; event: string }> = {
+  onclick: { prop: 'onClick', event: 'click' },
+  ondblclick: { prop: 'onDoubleClick', event: 'dblclick' },
+  oninput: { prop: 'onInput', event: 'input' },
+  onchange: { prop: 'onChange', event: 'change' },
+  onsubmit: { prop: 'onSubmit', event: 'submit' },
+  onkeydown: { prop: 'onKeyDown', event: 'keydown' },
+  onkeyup: { prop: 'onKeyUp', event: 'keyup' },
+  onfocus: { prop: 'onFocus', event: 'focus' },
+  onblur: { prop: 'onBlur', event: 'blur' },
+  onmouseenter: { prop: 'onMouseEnter', event: 'mouseenter' },
+  onmouseleave: { prop: 'onMouseLeave', event: 'mouseleave' },
+  onpointerdown: { prop: 'onPointerDown', event: 'pointerdown' },
+  onpointerup: { prop: 'onPointerUp', event: 'pointerup' },
 };
-
-const BLOCKED_PROPS = new Set([
-  'dangerouslySetInnerHTML',
-  'innerHTML',
-  'outerHTML',
-  'srcdoc',
-  'srcDoc',
-]);
-
-function isSafeUrl(val: string): boolean {
-  const trimmed = val.trim().toLowerCase();
-  if (!trimmed) return true;
-  if (trimmed.startsWith('javascript:') || trimmed.startsWith('vbscript:')) return false;
-  if (trimmed.startsWith('data:') && !trimmed.startsWith('data:image/')) return false;
-  return true;
-}
-
-function sanitizeCss(raw: string): string {
-  return raw
-    .replace(/<\/style/gi, '')
-    .replace(/@import\b/gi, '/* blocked */')
-    .replace(/javascript\s*:/gi, '');
-}
 
 const focusOnMountRef = (el: HTMLElement | null) => {
   if (el && document.activeElement !== el) {
@@ -398,19 +376,33 @@ function renderVNode(
   if (nodeKey !== undefined) cleanProps.key = nodeKey;
 
   for (const [k, v] of Object.entries(rawProps)) {
-    if (k === 'key' || BLOCKED_PROPS.has(k)) continue;
-    if (k in EVENT_MAP) {
-      const fn = wireEventHandler(EVENT_MAP[k], v, surface, onEvent);
-      if (fn) cleanProps[k] = fn;
+    const kl = k.toLowerCase();
+    if (kl === 'key') continue;
+    if (kl.startsWith('on')) {
+      const evt = EVENT_MAP[kl];
+      if (!evt) continue;
+      const fn = wireEventHandler(evt.event, v, surface, onEvent);
+      if (fn) cleanProps[evt.prop] = fn;
       continue;
     }
-    if (k.startsWith('on')) continue; // ignore arbitrary non-allowlisted event attrs
-    if ((k === 'href' || k === 'src' || k === 'action') && typeof v === 'string') {
-      if (!isSafeUrl(v)) continue;
-    }
-    if (k === 'style' && v && typeof v === 'object') {
-      cleanProps.style = v as JSX.CSSProperties;
+    if (kl === 'style') {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const safeStyle: Record<string, unknown> = {};
+        for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+          if (!/^(?:--[a-zA-Z0-9_-]+|[a-zA-Z][a-zA-Z0-9]*)$/.test(sk)) continue;
+          if (typeof sv === 'number') {
+            safeStyle[sk] = sv;
+          } else if (typeof sv === 'string' && isSafeCssValue(sv)) {
+            safeStyle[sk] = sv;
+          }
+        }
+        cleanProps.style = safeStyle as JSX.CSSProperties;
+      }
       continue;
+    }
+    if (!isSafePropName(kl)) continue;
+    if (isUrlAttributeName(kl)) {
+      if (typeof v !== 'string' || !isSafeUrl(v)) continue;
     }
     cleanProps[k] = v;
   }

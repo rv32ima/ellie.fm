@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { isSafeAuthUrl, isValidIPv4, sanitizeHostLabel } from './netSafety';
 import type { VMState } from './TerminalWindow';
 import './TailscaleWindow.css';
 
@@ -100,8 +101,11 @@ export function TailscaleWindow({
       ? onlinePeers
       : [...onlinePeers, ...offlinePeers];
 
-  const shortHost = (netmap?.selfName || hostname).split('.')[0];
+  const shortHost = sanitizeHostLabel((netmap?.selfName || hostname).split('.')[0]);
   const sshCmd = `ssh -o StrictHostKeyChecking=no ${shortHost}`;
+  const safeAuthURL = isSafeAuthUrl(authURL) ? authURL : '';
+  const safeSelfIPv4 =
+    netmap && isValidIPv4(netmap.selfIPv4) ? netmap.selfIPv4 : '';
 
   return (
     <div className="ts-wrap">
@@ -116,9 +120,9 @@ export function TailscaleWindow({
                   : 'ts-dot-off'
             }`}
           />
-          {tsState === 'Running' && netmap?.selfIPv4 ? (
+          {tsState === 'Running' && safeSelfIPv4 ? (
             <>
-              <code>{netmap.selfIPv4}</code>
+              <code>{safeSelfIPv4}</code>
               <span className="ts-status-muted">· {shortHost}</span>
             </>
           ) : (
@@ -150,18 +154,18 @@ export function TailscaleWindow({
         <div className="ts-notice">{progress || 'loading tailscale (~6.7 mb)...'}</div>
       )}
 
-      {authURL && tsState !== 'Running' && (
+      {safeAuthURL && tsState !== 'Running' && (
         <div className="ts-notice ts-notice-auth">
           <div className="ts-auth-row">
             <a
-              href={authURL}
+              href={safeAuthURL}
               target="_blank"
               rel="noreferrer"
               className="chip-btn chip-primary ts-auth-link"
             >
               authorize node -&gt;
             </a>
-            <code className="ts-auth-url">{authURL}</code>
+            <code className="ts-auth-url">{safeAuthURL}</code>
           </div>
           <div className="ts-hint">eth0 configures automatically once approved</div>
         </div>
@@ -286,11 +290,13 @@ export function TailscaleWindow({
             <button
               type="button"
               className="chip-btn chip-primary"
-              onClick={() =>
+              disabled={!safeSelfIPv4}
+              onClick={() => {
+                if (!safeSelfIPv4) return;
                 onRunCommand(
-                  `httpd -p 8080 -h /dom && echo "http://${netmap.selfIPv4}:8080/"\n`
-                )
-              }
+                  `httpd -p 8080 -h /dom && echo "http://${safeSelfIPv4}:8080/"\n`
+                );
+              }}
             >
               serve /dom :8080
             </button>
@@ -321,25 +327,32 @@ export function TailscaleWindow({
               {visiblePeers.length === 0 ? (
                 <div className="ts-hint">no peers</div>
               ) : (
-                visiblePeers.map((p) => (
-                  <div
-                    key={p.ipv4}
-                    className={`ts-peer-row ${p.online ? '' : 'ts-peer-row-off'}`}
-                  >
-                    <span className={`ts-dot ${p.online ? 'ts-dot-on' : 'ts-dot-off'}`} />
-                    <span className="ts-peer-name" title={p.name}>
-                      {p.name.split('.')[0]}
-                    </span>
-                    <code className="ts-peer-ip">{p.ipv4}</code>
-                    <button
-                      type="button"
-                      className="ts-link"
-                      onClick={() => onRunCommand(`ping -c 3 ${p.ipv4}\n`)}
+                visiblePeers.map((p) => {
+                  const safePeerIPv4 = isValidIPv4(p.ipv4) ? p.ipv4 : '';
+                  return (
+                    <div
+                      key={p.ipv4}
+                      className={`ts-peer-row ${p.online ? '' : 'ts-peer-row-off'}`}
                     >
-                      ping
-                    </button>
-                  </div>
-                ))
+                      <span className={`ts-dot ${p.online ? 'ts-dot-on' : 'ts-dot-off'}`} />
+                      <span className="ts-peer-name" title={p.name}>
+                        {p.name.split('.')[0]}
+                      </span>
+                      <code className="ts-peer-ip">{p.ipv4}</code>
+                      <button
+                        type="button"
+                        className="ts-link"
+                        disabled={!safePeerIPv4}
+                        onClick={() => {
+                          if (!safePeerIPv4) return;
+                          onRunCommand(`ping -c 3 ${safePeerIPv4}\n`);
+                        }}
+                      >
+                        ping
+                      </button>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

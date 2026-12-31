@@ -308,9 +308,29 @@ export function renderScoreBar(rule, score, barWidth = 16, maxWidth = 80) {
   return `${ANSI.fgMuted}${label}${ANSI.reset} ${color}[${bar}] ${clamped.toFixed(2)}${ANSI.reset}`;
 }
 
+export function validateBaseUrl(raw) {
+  const value = String(raw ?? '').trim();
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error('guestbook base URL must be a valid URL');
+  }
+  if (parsed.protocol === 'https:') return value.replace(/\/+$/, '');
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return value.replace(/\/+$/, '');
+  }
+  throw new Error(
+    'guestbook base URL must use https:// (http:// is only allowed for localhost or 127.0.0.1)'
+  );
+}
+
 export class GuestbookClient {
   constructor({ baseUrl = DEFAULT_BASE_URL, token, fetchImpl = fetch, timeoutMs = FETCH_TIMEOUT_MS }) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.baseUrl = validateBaseUrl(baseUrl);
     this.token = token;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
@@ -688,7 +708,13 @@ async function runTui() {
     process.exit(1);
   }
 
-  const client = new GuestbookClient({ baseUrl, token });
+  let client;
+  try {
+    client = new GuestbookClient({ baseUrl, token });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
   const state = {
     baseUrl,
     tab: 'pending',

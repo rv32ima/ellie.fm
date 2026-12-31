@@ -79,9 +79,9 @@ export function localLastFmPlugin() {
               recent: tracks.slice(1, 6).map(norm),
             })
           );
-        } catch (e) {
+        } catch {
           res.statusCode = 502;
-          res.end(JSON.stringify({ error: String(e) }));
+          res.end(JSON.stringify({ error: 'last.fm upstream request failed' }));
         }
       });
     },

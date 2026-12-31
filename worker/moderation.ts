@@ -182,6 +182,22 @@ export function evaluateScores(
 
 export const TURNSTILE_ALLOWED_ACTIONS = ['guestbook', 'guestbook_vm'] as const;
 
+export const TURNSTILE_ALLOWED_HOSTNAMES = [
+  'catmod.ing',
+  'www.catmod.ing',
+  'ellie.fm',
+  'www.ellie.fm',
+  'localhost',
+  '127.0.0.1',
+] as const;
+
+export function resolveTurnstileHostname(hostname: string): string | null {
+  const normalized = hostname.trim().toLowerCase();
+  return (TURNSTILE_ALLOWED_HOSTNAMES as readonly string[]).includes(normalized)
+    ? normalized
+    : null;
+}
+
 export type TurnstileVerifyResult =
   | { ok: true }
   | { ok: false; status: 400 | 403 | 503; error: string; codes?: string[] };
@@ -254,7 +270,15 @@ export async function verifyTurnstileToken(
       action?: unknown;
     };
     if (parsed.success === true) {
-      const expectedHost = options?.expectedHostname?.toLowerCase();
+      const expectedHost = options?.expectedHostname?.trim().toLowerCase();
+      if (expectedHost && !resolveTurnstileHostname(expectedHost)) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'human check failed — refresh and try again >.<',
+          codes: ['hostname-not-allowed'],
+        };
+      }
       if (expectedHost && expectedHost !== 'localhost' && expectedHost !== '127.0.0.1') {
         const tokenHost =
           typeof parsed.hostname === 'string' ? parsed.hostname.toLowerCase() : '';

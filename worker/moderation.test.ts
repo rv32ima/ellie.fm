@@ -10,6 +10,7 @@ import {
   evaluateScores,
   extractScores,
   moderateGuestbookEntry,
+  resolveTurnstileHostname,
   verifyTurnstileToken,
   type ModerationRule,
 } from './moderation.ts';
@@ -305,6 +306,10 @@ test('worker end-to-end: honeypot, clean publish, review+discord+approve, block+
     assert.equal(discordCalls.length, 1);
     const cleanJson = (await cleanRes.json()) as { entry: { id: string }; total: number };
     assert.equal(cleanJson.total, 2);
+    assert.match(
+      cleanJson.entry.id,
+      /^[0-9a-z]+-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
 
     // 3. Same IP hitting cooldown gets 429 WITHOUT calling Jev or Discord
     const rlRes = await worker.fetch(
@@ -680,5 +685,244 @@ test('worker enforces Turnstile (with hostname/action, xff split, null body guar
     assert.equal(jevCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('resolveTurnstileHostname allows only production hosts and localhost', () => {
+  for (const host of [
+    'catmod.ing',
+    'www.catmod.ing',
+    'ellie.fm',
+    'www.ellie.fm',
+    'localhost',
+    '127.0.0.1',
+    'CATMOD.ING',
+  ]) {
+    assert.ok(resolveTurnstileHostname(host), `expected ${host} to be allowed`);
+  }
+  assert.equal(resolveTurnstileHostname('evil.example'), null);
+  assert.equal(resolveTurnstileHostname('catmod.ing.evil.example'), null);
+});
+
+class FailingGuestbookBucket extends MemoryR2Bucket {
+  failGuestbookPut = false;
+
+  async put(
+    key: string,
+    value: string | ArrayBuffer | ReadableStream,
+    options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }
+  ) {
+    if (this.failGuestbookPut && key === 'guestbook.json') return null;
+    return super.put(key, value, options);
+  }
+}
+
+test('worker fails closed on Turnstile/host/type-safe misconfig and holds entries pending', async () => {
+  const originalFetch = globalThis.fetch;
+  const bucket = new MemoryR2Bucket();
+
+  try {
+    // SITE_KEY without SECRET_KEY now fails closed with 503 instead of skipping Turnstile.
+    const siteOnly = await worker.fetch(
+      new Request('https://catmod.ing/api/guestbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '7.0.0.1' },
+        body: JSON.stringify({ name: 'test', message: 'hi' }),
+      }),
+      makeEnv(bucket, {
+        TURNSTILE_SITE_KEY: 'only-site',
+        TURNSTILE_SECRET_KEY: undefined,
+      })
+    );
+    assert.equal(siteOnly.status, 503);
+
+    let turnstileCalls = 0;
+    let jevCalls = 0;
+    const discordCalls: Array<Record<string, unknown>> = [];
+    const noTypeSafeEnv = makeEnv(bucket, {
+      TURNSTILE_SITE_KEY: 'site-key',
+      TURNSTILE_SECRET_KEY: 'secret-key',
+      TYPESAFE_API_KEY: undefined,
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === TURNSTILE_VERIFY_ENDPOINT) {
+        turnstileCalls++;
+        return Response.json({ success: true, hostname: 'ellie.fm', action: 'guestbook' });
+      }
+      if (url === JEV_ENDPOINT) {
+        jevCalls++;
+        return Response.json(makeJevResponse());
+      }
+      if (url === noTypeSafeEnv.DISCORD_WEBHOOK_URL) {
+        discordCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`unexpected fetch to ${url}`);
+    }) as typeof fetch;
+
+    const { ctx, flush } = makeCtx();
+    const heldRes = await worker.fetch(
+      new Request('https://ellie.fm/api/guestbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '7.0.0.2' },
+        body: JSON.stringify({
+          name: 'friend',
+          message: 'hold this for a human please',
+          turnstileToken: 'tok',
+        }),
+      }),
+      noTypeSafeEnv,
+      ctx
+    );
+    await flush();
+    assert.equal(heldRes.status, 202);
+    const heldJson = (await heldRes.json()) as { pending: boolean; id: string; total: number };
+    assert.equal(heldJson.pending, true);
+    assert.equal(heldJson.total, 1);
+    assert.equal(turnstileCalls, 1);
+    assert.equal(jevCalls, 0);
+    assert.equal(discordCalls.length, 1);
+
+    const modRes = await worker.fetch(
+      new Request('https://catmod.ing/api/guestbook/moderation', {
+        headers: { Authorization: `Bearer ${noTypeSafeEnv.GUESTBOOK_ADMIN_TOKEN}` },
+      }),
+      noTypeSafeEnv
+    );
+    const modJson = (await modRes.json()) as {
+      pending: Array<{ id: string; moderation?: { error?: string } }>;
+      pendingCount: number;
+    };
+    assert.equal(modJson.pendingCount, 1);
+    assert.equal(modJson.pending[0].id, heldJson.id);
+    assert.equal(modJson.pending[0].moderation?.error, 'TYPESAFE_API_KEY is not configured');
+
+    // Non-allowlisted request hostnames are rejected before Turnstile/Discord.
+    const callsBefore = turnstileCalls;
+    const evilRes = await worker.fetch(
+      new Request('https://evil.example/api/guestbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '7.0.0.3' },
+        body: JSON.stringify({
+          name: 'evil',
+          message: 'not allowed hostname',
+          turnstileToken: 'tok',
+        }),
+      }),
+      noTypeSafeEnv
+    );
+    assert.equal(evilRes.status, 403);
+    assert.equal(turnstileCalls, callsBefore);
+    assert.equal(discordCalls.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker review path returns 429/409 rate-limit failure without orphan pending entries or Discord ping', async () => {
+  const originalFetch = globalThis.fetch;
+  const bucket = new FailingGuestbookBucket();
+  const env = makeEnv(bucket);
+  let jevCalls = 0;
+  const discordCalls: Array<Record<string, unknown>> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === JEV_ENDPOINT) {
+      jevCalls++;
+      bucket.failGuestbookPut = true;
+      return Response.json(makeJevResponse({ spam: 0.62 }));
+    }
+    if (url === env.DISCORD_WEBHOOK_URL) {
+      discordCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`unexpected fetch to ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const { ctx, flush } = makeCtx();
+    const res = await worker.fetch(
+      new Request('https://catmod.ing/api/guestbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '8.8.8.8' },
+        body: JSON.stringify({ name: 'racer', message: 'race the rate limiter please' }),
+      }),
+      env,
+      ctx
+    );
+    await flush();
+    assert.equal(jevCalls, 1);
+    assert.equal(res.status, 409);
+    assert.equal(discordCalls.length, 0);
+
+    const modRes = await worker.fetch(
+      new Request('https://catmod.ing/api/guestbook/moderation', {
+        headers: { Authorization: `Bearer ${env.GUESTBOOK_ADMIN_TOKEN}` },
+      }),
+      env
+    );
+    const modJson = (await modRes.json()) as { pendingCount: number };
+    assert.equal(modJson.pendingCount, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker /api/now-playing returns static error and never leaks LASTFM_API_KEY', async () => {
+  const originalFetch = globalThis.fetch;
+  const bucket = new MemoryR2Bucket();
+  const secretKey = 'super-secret-lastfm-key';
+  const env = makeEnv(bucket, { LASTFM_API_KEY: secretKey });
+
+  globalThis.fetch = (async () => {
+    throw new Error(`upstream failed with api_key=${secretKey}`);
+  }) as typeof fetch;
+
+  try {
+    const res = await worker.fetch(new Request('https://catmod.ing/api/now-playing'), env);
+    assert.equal(res.status, 502);
+    const text = await res.text();
+    assert.deepEqual(JSON.parse(text), { error: 'last.fm upstream request failed' });
+    assert.ok(!text.includes(secretKey));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('worker applies security headers to API and static asset responses', async () => {
+  const bucket = new MemoryR2Bucket();
+  const env = makeEnv(bucket, {
+    ASSETS: {
+      async fetch() {
+        return new Response('asset-body', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    },
+  });
+
+  for (const requestUrl of ['https://catmod.ing/api/guestbook', 'https://catmod.ing/']) {
+    const res = await worker.fetch(new Request(requestUrl), env);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(
+      res.headers.get('strict-transport-security'),
+      'max-age=31536000; includeSubDomains'
+    );
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /'wasm-unsafe-eval'/);
+    assert.match(csp, /https:\/\/challenges\.cloudflare\.com/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /object-src 'none'/);
+    assert.match(csp, /base-uri 'self'/);
+    assert.match(csp, /connect-src 'self' https: wss:/);
+    if (requestUrl.endsWith('/')) {
+      assert.equal(await res.text(), 'asset-body');
+    }
   }
 });
